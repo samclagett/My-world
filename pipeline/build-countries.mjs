@@ -9,6 +9,10 @@ const src = await fetchJson(`${NE}/ne_110m_admin_0_countries.geojson`);
 // (Singapore, Bahrain, Malta...). We keep only their name and centre point, so they can still
 // get towers, rings and labels, and be selected from the sidebar.
 const detailed = await fetchJson(`${NE}/ne_50m_admin_0_countries.geojson`);
+// Natural Earth's English names are sometimes the long official form; these read better on a globe.
+const SHORT_NAMES = { "People's Republic of China": 'China', 'United States of America': 'United States', 'Republic of the Congo': 'Congo' };
+const nameOf = (p) => { const n = p.NAME_EN ?? p.NAME; return SHORT_NAMES[n] ?? n; };
+
 const isoOf = (p) => (p.ISO_A3 && p.ISO_A3 !== '-99' ? p.ISO_A3 : p.ADM0_A3);
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -35,7 +39,7 @@ const features = src.features
       type: 'Feature',
       properties: {
         iso,
-        name: p.NAME_EN ?? p.NAME,
+        name: nameOf(p),
         continent: p.CONTINENT,
         region: p.SUBREGION,
         lat: r2(p.LABEL_Y),
@@ -55,7 +59,7 @@ for (const f of detailed.features) {
   const p = f.properties;
   const iso = isoOf(p);
   if (iso === 'ATA' || places[iso]) continue;
-  places[iso] = { name: p.NAME_EN ?? p.NAME, continent: p.CONTINENT, region: p.SUBREGION, lat: r2(p.LABEL_Y), lng: r2(p.LABEL_X) };
+  places[iso] = { name: nameOf(p), continent: p.CONTINENT, region: p.SUBREGION, lat: r2(p.LABEL_Y), lng: r2(p.LABEL_X) };
 }
 await writeJson('geo/places.json', {
   source: { name: 'Natural Earth 1:50m Admin 0 Countries', url: 'https://www.naturalearthdata.com/', licence: 'Public domain' },

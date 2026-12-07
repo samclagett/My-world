@@ -1,7 +1,9 @@
 // One entry per data layer. To add a layer's data: add an entry here and a matching folder in src/layers.
 // Event layers (kind: 'events') are points on the map instead of one number per country, and refresh every 6 hours.
-// Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990).
-import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents } from './lib/sources.mjs';
+// Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990),
+// refreshDays (slow sources: skip while the last good fetch is younger than this).
+// Flow layers (kind: 'flows') are amounts moving between countries, drawn as animated arcs.
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -290,6 +292,62 @@ export default [
     unit: '% of GDP',
     source: { name: 'World Bank and OECD national accounts', url: 'https://data.worldbank.org/indicator/NE.TRD.GNFS.ZS', licence: 'CC BY 4.0' },
     fetch: () => worldBank('NE.TRD.GNFS.ZS'),
+  },
+  // ---------- Flows: animated arcs between countries ----------
+  {
+    id: 'refugee-flows',
+    kind: 'flows',
+    unit: 'people',
+    source: { name: 'UN Refugee Agency (UNHCR) Refugee Data Finder', url: 'https://www.unhcr.org/refugee-statistics/', licence: 'CC BY 4.0' },
+    fetch: () => unhcrRefugeeFlows(),
+    maxYear: lastFullYear,
+    notes: 'Refugees under UNHCR mandate plus other people in need of international protection, by country of origin and country of asylum, at the end of each year.',
+  },
+  {
+    id: 'trade-flows',
+    kind: 'flows',
+    unit: 'US$',
+    source: { name: 'IMF International Trade in Goods by partner (IMTS, formerly Direction of Trade Statistics)', url: 'https://data.imf.org/', licence: 'Free to use with attribution (IMF terms)' },
+    fetch: () => imfTradeFlows({ fromYear: 2000 }),
+    fromYear: 2000,
+    maxYear: lastFullYear,
+    notes: 'Goods exports from each country to each partner, US dollars, free on board. Services are not included.',
+  },
+  {
+    id: 'trade-fuels',
+    kind: 'flows',
+    unit: 'US$',
+    source: { name: 'UN Comtrade (UN Statistics Division)', url: 'https://comtradeplus.un.org/', licence: 'Free to use with attribution (UN Comtrade terms)' },
+    fetch: () => comtradeFlows('27'),
+    refreshDays: 25,
+    notes: 'Imports of HS chapter 27 (mineral fuels: crude oil, oil products, gas and coal), as reported by the importing country, cost including freight.',
+  },
+  {
+    id: 'trade-ores',
+    kind: 'flows',
+    unit: 'US$',
+    source: { name: 'UN Comtrade (UN Statistics Division)', url: 'https://comtradeplus.un.org/', licence: 'Free to use with attribution (UN Comtrade terms)' },
+    fetch: () => comtradeFlows('26'),
+    refreshDays: 25,
+    notes: 'Imports of HS chapter 26 (metal ores, slag and ash: iron ore, copper, bauxite, lithium and more), as reported by the importing country.',
+  },
+  {
+    id: 'trade-cereals',
+    kind: 'flows',
+    unit: 'US$',
+    source: { name: 'UN Comtrade (UN Statistics Division)', url: 'https://comtradeplus.un.org/', licence: 'Free to use with attribution (UN Comtrade terms)' },
+    fetch: () => comtradeFlows('10'),
+    refreshDays: 25,
+    notes: 'Imports of HS chapter 10 (cereals: wheat, rice, maize and other grains), as reported by the importing country.',
+  },
+  {
+    id: 'trade-oilseeds',
+    kind: 'flows',
+    unit: 'US$',
+    source: { name: 'UN Comtrade (UN Statistics Division)', url: 'https://comtradeplus.un.org/', licence: 'Free to use with attribution (UN Comtrade terms)' },
+    fetch: () => comtradeFlows('12'),
+    refreshDays: 25,
+    notes: 'Imports of HS chapter 12 (oil seeds: mostly soybeans, also rapeseed and others), as reported by the importing country.',
   },
   // ---------- Live events: points on the map, refreshed every 6 hours by refresh-events.yml ----------
   {

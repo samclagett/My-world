@@ -23,6 +23,13 @@ export const PALETTES = {
   prison: ramp('#1a1f2b', '#3d4659', '#7c879c', '#cbd5e1', '#ffffff'),
   crime: ramp('#ffd0a8', '#ff8a5c', '#ef4444', '#b0102a'),
   trade: ramp('#221a06', '#6b520e', '#c9a227', '#fcd34d', '#fff6cc'),
+  // Flow arcs are drawn over the dark globe, so these start bright enough to see even for small flows.
+  flowRefugee: ramp('#8a3fb0', '#c04fd0', '#e879f9', '#ffd0ff'),
+  flowTrade: ramp('#a8852a', '#e0b23a', '#fcd34d', '#fff6cc'),
+  flowFuel: ramp('#b5452a', '#ff6a3d', '#ffa44d', '#ffe2a8'),
+  flowOre: ramp('#7a5a4a', '#c77d5a', '#e8a87c', '#ffe6d2'),
+  flowCereal: ramp('#9a8a2a', '#d4c04a', '#f2e27a', '#fffbd8'),
+  flowOilseed: ramp('#3f8a3a', '#6fc25a', '#a8e67a', '#eaffd0'),
   /** Diverging: blue below zero, white at 0 °C (a quarter of the way along a −1 to 3 domain), red above. */
   temperature: ramp('#2f6fd6', '#f2f2f2', '#ffb347', '#ff3d3d', '#a0002a'),
 };

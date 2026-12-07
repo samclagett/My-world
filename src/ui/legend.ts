@@ -8,6 +8,7 @@ const STYLE_LABEL: Record<RenderStyle, string> = {
   bars: 'towers',
   rings: 'pulsing hotspots',
   events: 'live events',
+  flows: 'animated flows',
 };
 
 export interface LegendProps {
@@ -34,7 +35,7 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
           <button class="icon-btn small lg-remove" aria-label="Turn off ${esc(l.def.name)}">✕</button>
         </div>
         <div class="lg-bar" style="background:linear-gradient(90deg,${stops})"></div>
-        <div class="lg-scale"><span>${esc(l.format(lo))}</span><span>${esc(l.def.unit)}</span><span>${esc(l.format(hi))}${l.data.events ? '' : '+'}</span></div>
+        <div class="lg-scale"><span>${esc(l.format(lo))}</span><span>${esc(l.flows ? `${l.def.unit === 'US$' ? 'US$ a year' : l.def.unit} per arc` : l.def.unit)}</span><span>${esc(l.format(hi))}${l.data.events ? '' : '+'}</span></div>
         ${downgraded ? `<button class="link small lg-top">Shown as towers so the country colours stay readable. Tap to colour countries by this instead.</button>` : ''}
         <div class="lg-source">Source: <a href="${esc(src.url || l.def.source.url)}" target="_blank" rel="noopener">${esc(src.name || l.def.source.name)}</a>
           · ${l.data.events

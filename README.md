@@ -19,7 +19,19 @@ source and the year of its data.
 | GDP per person (PPP) | glowing towers | World Bank, World Development Indicators |
 
 All four sources are free, need no account, and are licensed CC BY 4.0. Country shapes are from
-Natural Earth (public domain).
+Natural Earth (public domain). Phases 2 and 3 added many more (open the Layers menu for the full list).
+
+### Flows (animated arcs between countries)
+
+| Layer | What streams | Source | Years |
+| --- | --- | --- | --- |
+| Refugee flows | people, from the country they fled to the country sheltering them | UNHCR Refugee Data Finder | 1990 to latest |
+| Trade in goods | US$, from seller to buyer | IMF International Trade in Goods (IMTS) | 2000 to latest |
+| Oil, gas and coal / Metal ore / Grain / Soybean and oil seed trade | US$, from seller to buyer | UN Comtrade (imports as reported by buyers) | latest year |
+
+Tap a country to see only its flows, with its biggest partners labelled. Refugee and goods-trade
+flows follow the time slider. UN Comtrade's free API allows about 100 requests an hour, so the
+commodity layers ask the biggest importers first and only refresh every 25 days.
 
 ## Using it
 

@@ -1,5 +1,5 @@
 // Source adapters. Each returns { rows: [{iso, year, value}], meta: {...} }.
-import { fetchText, fetchJson, parseCsv } from './util.mjs';
+import { fetchText, fetchJson, parseCsv, readJson } from './util.mjs';
 
 /**
  * Our World in Data "grapher" charts.
@@ -273,4 +273,216 @@ export async function gdacsEvents() {
     return !e.time || Date.parse(e.time) >= cutoff;
   });
   return { events, meta: { published: null, citation: 'GDACS (UN OCHA and European Commission JRC)' } };
+}
+
+// ---------- Flows: amounts moving from one country to another ----------
+// Each returns { flows: [{ from, to, year, value }], totals?: [{ iso, year, value }], meta }.
+// `totals` is each country's own headline number (e.g. its total exports); if left out, it's the sum of its outflows.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * UNHCR Refugee Data Finder, origin → asylum country pairs (no key). Counts refugees under UNHCR's mandate plus
+ * "other people in need of international protection" (mostly Venezuelans abroad, counted separately since 2018).
+ * Licence: CC BY 4.0.
+ */
+export async function unhcrRefugeeFlows({ fromYear = 1990 } = {}) {
+  const toYear = new Date().getUTCFullYear();
+  const base = `https://api.unhcr.org/population/v1/population/?limit=5000&yearFrom=${fromYear}&yearTo=${toYear}&coo_all=true&coa_all=true`;
+  const num = (x) => {
+    const v = Number(String(x ?? '').replace(/,/g, ''));
+    return Number.isFinite(v) ? v : 0;
+  };
+  const pairs = new Map(); // "from|to|year" → people
+  let page = 1;
+  let maxPages = 1;
+  do {
+    const json = await fetchJson(`${base}&page=${page}`, { timeoutMs: 120_000 });
+    const items = json.items ?? [];
+    if (page === 1) {
+      if (!items.length) throw new Error(`UNHCR flows: no items in ${JSON.stringify(json).slice(0, 200)}`);
+      if (!('coo_iso' in items[0]) || !('coa_iso' in items[0]) || !('refugees' in items[0])) throw new Error('UNHCR flows: missing coo_iso, coa_iso or refugees');
+      console.log(`  ${json.maxPages} pages of ${items.length}`);
+    }
+    maxPages = Number(json.maxPages ?? 1);
+    for (const it of items) {
+      const v = num(it.refugees) + num(it.oip);
+      if (v <= 0 || !it.coo_iso || !it.coa_iso || it.coo_iso === '-' || it.coa_iso === '-') continue;
+      const key = `${it.coo_iso}|${it.coa_iso}|${it.year}`;
+      pairs.set(key, (pairs.get(key) ?? 0) + v);
+    }
+    page++;
+  } while (page <= maxPages && page < 500);
+  const flows = [...pairs].map(([k, value]) => {
+    const [from, to, year] = k.split('|');
+    return { from, to, year: Number(year), value };
+  });
+  return { flows, meta: { published: null, citation: 'UNHCR Refugee Data Finder' } };
+}
+
+/**
+ * IMF International Trade in Goods by partner country (IMTS, formerly Direction of Trade Statistics). No key.
+ * Each country's goods exports to each partner, in US dollars (free on board). https://data.imf.org/
+ * Downloaded in five-year chunks because one request for every year is very large.
+ */
+export async function imfTradeFlows({ fromYear = 2000 } = {}) {
+  const toYear = new Date().getUTCFullYear();
+  const flows = [];
+  const totals = [];
+  for (let y0 = fromYear; y0 <= toYear; y0 += 5) {
+    const y1 = Math.min(toYear, y0 + 4);
+    const url = `https://api.imf.org/external/sdmx/2.1/data/IMF.STA,IMTS/.XG_FOB_USD..A?startPeriod=${y0}&endPeriod=${y1}`;
+    const xml = await fetchText(url, { timeoutMs: 300_000 });
+    let n = 0;
+    for (const m of xml.matchAll(/<Series ([^>]*)>([\s\S]*?)<\/Series>/g)) {
+      const attr = (name) => m[1].match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
+      const from = attr('COUNTRY');
+      const to = attr('COUNTERPART_COUNTRY');
+      if (!from || !to) continue;
+      const world = to === 'G001';
+      if (!world && !/^[A-Z]{3}$/.test(to)) continue; // skip regions and groups
+      for (const o of m[2].matchAll(/<Obs ([^>]*)\/>/g)) {
+        const year = Number(o[1].match(/TIME_PERIOD="(\d{4})/)?.[1]);
+        const value = Number(o[1].match(/OBS_VALUE="([^"]*)"/)?.[1]);
+        if (!Number.isFinite(year) || !Number.isFinite(value) || value <= 0) continue;
+        if (world) totals.push({ iso: from, year, value });
+        else flows.push({ from, to, year, value });
+        n++;
+      }
+    }
+    console.log(`  ${y0}–${y1}: ${n} values (${Math.round(xml.length / 1e6)} MB)`);
+    if (!n && y0 < toYear - 1) throw new Error(`IMF IMTS: no values for ${y0}–${y1}; response starts ${xml.slice(0, 200)}`);
+  }
+  return { flows, totals, meta: { published: null, citation: 'IMF International Trade in Goods (IMTS)' } };
+}
+
+/**
+ * UN Comtrade (no key, public preview API: one year per request, at most 500 rows, roughly one request per
+ * 2 seconds and about 100 requests an hour). Imports by commodity (2-digit HS chapter) as reported by each
+ * importing country, which captures trade from exporters that don't report themselves. Shared by all the
+ * commodity layers, so it's downloaded once per run. Because of the hourly limit, the biggest importers are
+ * asked first (ranked by the IMF goods trade data), so the few that don't fit are the smallest.
+ */
+const COMTRADE = 'https://comtradeapi.un.org';
+let comtradeCache = null;
+
+class QuotaError extends Error {}
+
+async function comtradeGet(url) {
+  for (let i = 0; i < 8; i++) {
+    const res = await fetch(url, { headers: { 'user-agent': 'my-world-data-pipeline' }, signal: AbortSignal.timeout(90_000) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
+    if (res.ok) return res.json();
+    const body = await res.text();
+    if (res.status === 403 && /quota/i.test(body)) throw new QuotaError(body.slice(0, 200));
+    if (res.status !== 429 && res.status < 500 && res.status !== 0) throw new Error(`Comtrade HTTP ${res.status} for ${url}: ${body.slice(0, 200)}`);
+    await sleep(2500 * (i + 1));
+  }
+  throw new Error(`Comtrade: gave up on ${url}`);
+}
+
+/** Reporter/partner numeric code → ISO3, from Comtrade's reference lists. */
+async function comtradeCodes() {
+  const map = new Map();
+  for (const file of ['Reporters.json', 'partnerAreas.json']) {
+    try {
+      const json = await fetchJson(`${COMTRADE}/files/v1/app/reference/${file}`);
+      for (const r of json.results ?? []) {
+        const keys = Object.keys(r);
+        const isoKey = keys.find((k) => /isoalpha3$/i.test(k));
+        const codeKey = keys.find((k) => /^(reporter|partner)code$/i.test(k)) ?? 'id';
+        const iso = r[isoKey];
+        if (iso && /^[A-Z]{3}$/.test(iso) && !r.isGroup) map.set(Number(r[codeKey]), iso);
+      }
+    } catch (err) {
+      console.warn(`  Comtrade ${file}: ${err.message}`);
+    }
+  }
+  if (map.size < 150) throw new Error(`Comtrade: only ${map.size} country codes`);
+  return map;
+}
+
+/** The most recent year with enough countries reported (including the big traders). */
+async function comtradeYear() {
+  const must = ['CHN', 'USA', 'DEU', 'JPN', 'IND'];
+  for (let y = new Date().getUTCFullYear() - 1; y >= 2018; y--) {
+    const json = await comtradeGet(`${COMTRADE}/public/v1/getDA/C/A/HS?period=${y}`);
+    const list = json.data ?? [];
+    const isos = new Set(list.map((d) => d.reporterISO));
+    console.log(`  Comtrade ${y}: ${list.length} countries reported`);
+    if (list.length >= 110 && must.every((m) => isos.has(m))) return { year: y, reporters: list };
+    await sleep(2200);
+  }
+  throw new Error('Comtrade: no recent year with enough reporters');
+}
+
+export const COMTRADE_CHAPTERS = ['10', '12', '26', '27'];
+
+/** Each country's goods imports in the latest year, from the IMF trade flows file (if built), to rank importers. */
+async function importsByCountry() {
+  const file = await readJson('layers/trade-flows.json');
+  const out = new Map();
+  const f = file?.flows;
+  const packed = f?.years?.[String(Math.max(...Object.keys(f?.years ?? { 0: 0 }).map(Number)))] ?? [];
+  for (let i = 0; i + 2 < packed.length; i += 3) out.set(f.codes[packed[i + 1]], (out.get(f.codes[packed[i + 1]]) ?? 0) + packed[i + 2]);
+  return out;
+}
+
+const COMTRADE_BUDGET = 95; // requests per run, under the hourly limit
+
+async function comtradeAll() {
+  const codes = await comtradeCodes();
+  const { year, reporters } = await comtradeYear();
+  const imports = await importsByCountry();
+  // Real countries only (not the EU as a whole), biggest importers first.
+  const list = [...new Map(reporters.filter((r) => codes.has(r.reporterCode)).map((r) => [r.reporterCode, codes.get(r.reporterCode)])).entries()]
+    .sort((a, b) => (imports.get(b[1]) ?? 0) - (imports.get(a[1]) ?? 0));
+  const byChapter = new Map(COMTRADE_CHAPTERS.map((c) => [c, []]));
+  const url = (reporter, chapters) => `${COMTRADE}/public/v1/preview/C/A/HS?reporterCode=${reporter}&period=${year}&cmdCode=${chapters.join(',')}&flowCode=M&includeDesc=false`;
+  let calls = 0;
+  let done = 0;
+  const skipped = [];
+  for (const [reporter, to] of list) {
+    if (calls >= COMTRADE_BUDGET) { skipped.push(to); continue; }
+    let rows;
+    try {
+      await sleep(2100);
+      calls++;
+      rows = (await comtradeGet(url(reporter, COMTRADE_CHAPTERS))).data ?? [];
+      // Too many rows for one request: ask for each chapter separately.
+      if (rows.length >= 500) {
+        rows = [];
+        for (const ch of COMTRADE_CHAPTERS) {
+          await sleep(2100);
+          calls++;
+          rows.push(...((await comtradeGet(url(reporter, [ch]))).data ?? []));
+        }
+      }
+    } catch (err) {
+      if (err instanceof QuotaError) { console.warn(`  Comtrade hourly limit reached after ${calls} requests`); skipped.push(to); calls = Infinity; continue; }
+      console.warn(`  ${to}: ${err.message}`);
+      continue;
+    }
+    for (const d of rows) {
+      if (d.partnerCode === 0 || (d.partner2Code ?? 0) !== 0 || (d.motCode ?? 0) !== 0 || (d.customsCode ?? 'C00') !== 'C00') continue;
+      const from = codes.get(d.partnerCode);
+      const value = Number(d.primaryValue);
+      if (!from || from === to || !Number.isFinite(value) || value <= 0 || !byChapter.has(d.cmdCode)) continue;
+      byChapter.get(d.cmdCode).push({ from, to, year, value });
+    }
+    if (++done % 25 === 0) console.log(`  …${done} importers`);
+  }
+  if (done < 60) throw new Error(`Comtrade: only ${done} importers fetched`);
+  if (skipped.length) console.log(`  skipped (smallest importers, over the request limit): ${skipped.join(' ')}`);
+  console.log(`  Comtrade ${year}: ${done} importers, ${[...byChapter].map(([c, f]) => `HS${c} ${f.length}`).join(', ')}`);
+  return { year, byChapter, importers: done };
+}
+
+/** One HS chapter's flows, e.g. comtradeFlows('27') for fuels. */
+export async function comtradeFlows(chapter) {
+  if (!comtradeCache) {
+    comtradeCache = comtradeAll();
+    comtradeCache.catch(() => { comtradeCache = null; });
+  }
+  const { year, byChapter, importers } = await comtradeCache;
+  return { flows: byChapter.get(chapter) ?? [], meta: { published: null, citation: `UN Comtrade, ${year} imports as reported by the ${importers} biggest importing countries` } };
 }

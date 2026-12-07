@@ -21,6 +21,11 @@ export interface EngineEvents {
 
 interface BarDatum { kind: 'bar'; iso: string; lat: number; lng: number; alt: number; color: string; radius: number; layerId: string }
 interface RingDatum { iso: string; lat: number; lng: number; alt: number; maxR: number; color: string; period: number; speed: number }
+interface ArcDatum {
+  from: string; to: string; value: number; layerId: string; text: string;
+  startLat: number; startLng: number; endLat: number; endLng: number;
+  color: string | string[]; stroke: number | null; dash: number; gap: number; initGap: number; time: number; alt: number;
+}
 interface LabelDatum { iso: string; lat: number; lng: number; text: string; size: number; color: string; alt: number }
 
 /** Which style each layer actually gets, after resolving clashes (only one layer can colour countries). */
@@ -122,6 +127,19 @@ export class GlobeEngine {
       .labelsTransitionDuration(600)
       .onLabelClick((d) => { const iso = (d as LabelDatum).iso; if (iso) this.events.onCountryClick(iso); });
 
+    // Flows: arcs between countries. A faint full arc shows the route; bright dashes stream along it.
+    g.arcStartLat('startLat').arcStartLng('startLng').arcEndLat('endLat').arcEndLng('endLng')
+      .arcColor('color')
+      .arcStroke('stroke')
+      .arcAltitude('alt')
+      .arcDashLength('dash')
+      .arcDashGap('gap')
+      .arcDashInitialGap('initGap')
+      .arcDashAnimateTime('time')
+      .arcsTransitionDuration(0)
+      .arcLabel((d: object) => (d as ArcDatum).text)
+      .onArcClick((d: object) => this.events.onCountryClick((d as ArcDatum).from));
+
     g.onGlobeClick(() => this.events.onBackgroundClick());
     g.onZoom((pov) => {
       this.events.onViewChange(pov);
@@ -183,6 +201,8 @@ export class GlobeEngine {
       .hexPolygonColor(() => THEME.landDots);
 
     g.polygonCapCurvatureResolution(q === 'high' ? 3 : 6);
+    // Arcs are tubes: fewer segments and sides on low quality.
+    g.arcCurveResolution(q === 'high' ? 64 : 28).arcCircularResolution(q === 'high' ? 6 : 3);
     this.render();
   }
 
@@ -200,6 +220,7 @@ export class GlobeEngine {
   select(iso: string | null, fly = true) {
     this.selected = iso;
     this.refreshPolygons();
+    this.renderArcs();
     this.renderLabels();
     if (iso && fly) {
       const c = this.places.get(iso);
@@ -374,7 +395,56 @@ export class GlobeEngine {
 
     this.globe.ringsData(rings);
     if (hotspots.length || eventDots.length) this.globe.pointsData([...bars, ...hotspots, ...eventDots]);
+    this.renderArcs();
     this.renderLabels();
+  }
+
+  // ---------- Channel: flows (arcs) ----------
+
+  /** The flows to draw for a layer: the world's biggest, or (with a country tapped) that country's own. */
+  private visibleFlows(l: LoadedLayer) {
+    const all = l.flows ?? [];
+    const high = this.quality === 'high';
+    if (this.selected) {
+      const sel = this.selected;
+      return all.filter((f) => f.from === sel || f.to === sel).slice(0, high ? 60 : 30);
+    }
+    return all.slice(0, high ? 140 : 50);
+  }
+
+  private renderArcs() {
+    const flowLayers = this.layers.filter((l) => this.styles.get(l.def.id) === 'flows' && l.flows);
+    const arcs: ArcDatum[] = [];
+    const high = this.quality === 'high';
+    const still = prefersReducedMotion();
+    flowLayers.forEach((l, li) => {
+      for (const f of this.visibleFlows(l)) {
+        const a = this.places.get(f.from);
+        const b = this.places.get(f.to);
+        if (!a || !b || a === b) continue;
+        const t = l.t(f.value);
+        const color = l.color(f.value);
+        const dist = greatCircleDeg(a.lat, a.lng, b.lat, b.lng);
+        // Higher arcs for longer routes; stacked flow layers fly at slightly different heights.
+        const alt = Math.min(0.32, 0.04 + dist / 520) * (1 + li * 0.15);
+        const text = `${this.places.get(f.from)?.name ?? f.from} → ${this.places.get(f.to)?.name ?? f.to}: ${l.format(f.value)} ${l.def.unit}`;
+        const base = { from: f.from, to: f.to, value: f.value, layerId: l.def.id, text, startLat: a.lat, startLng: a.lng, endLat: b.lat, endLng: b.lng, alt };
+        const width = 0.1 + t * (high ? 0.75 : 0.6);
+        // The route: a faint arc, brighter towards where the flow arrives. A thin line on low quality (cheap).
+        arcs.push({ ...base, color: [withAlpha(color, 0.08), withAlpha(color, high ? 0.4 : 0.5)], stroke: high ? width * 0.45 : null, dash: 1, gap: 0, initGap: 0, time: 0 });
+        // The stream: bright pulses moving from origin to destination. Bigger flows send longer, faster pulses.
+        arcs.push({
+          ...base,
+          color: [withAlpha(color, 0.5), brighten(color, 0.3)],
+          stroke: width,
+          dash: 0.12 + t * 0.18,
+          gap: 0.35 - t * 0.12,
+          initGap: hash01(f.from + f.to),
+          time: still ? 0 : (1400 + dist * 30) * (1.3 - t * 0.5),
+        });
+      }
+    });
+    this.globe.arcsData(arcs);
   }
 
   private renderLabels() {
@@ -387,6 +457,17 @@ export class GlobeEngine {
       for (const e of top.data.events.slice(0, n)) {
         labels.push({ iso: e.iso ?? '', lat: e.lat, lng: e.lng, text: top.def.events?.formatValue ? `${top.def.events.formatValue(e.value)} ${shortPlace(e.title)}` : shortPlace(e.title), size: 1.3, color: THEME.label, alt: 0.03 });
         if (e.iso) seen.add(e.iso);
+      }
+    } else if (top && top.flows && this.selected && this.styles.get(top.def.id) === 'flows') {
+      // A tapped country on a flow layer: label its biggest partners with the size of each flow.
+      const sel = this.selected;
+      const partners = top.flows.filter((f) => f.from === sel || f.to === sel).slice(0, this.quality === 'high' ? 5 : 3);
+      for (const f of partners) {
+        const other = f.from === sel ? f.to : f.from;
+        const c = this.places.get(other);
+        if (!c || seen.has(other)) continue;
+        seen.add(other);
+        labels.push({ iso: other, lat: c.lat, lng: c.lng, text: `${c.name} ${top.format(f.value)}`, size: 1.3, color: THEME.label, alt: 0.02 + this.labelLift(c) });
       }
     } else if (top) {
       const n = Math.min(top.def.labelTop ?? 0, this.quality === 'high' ? 5 : 3);
@@ -425,6 +506,20 @@ function shortPlace(title: string): string {
   const place = title.includes(' · ') ? title.split(' · ').pop()! : title;
   const tail = place.includes(', ') ? place.split(', ').pop()! : place.replace(/^\d+ km [NSEW]+ of /, '');
   return tail.length > 28 ? tail.slice(0, 27) + '…' : tail;
+}
+
+/** Angle between two points on the globe, in degrees. */
+function greatCircleDeg(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const p1 = lat1 * DEG, p2 = lat2 * DEG, dl = (lng2 - lng1) * DEG;
+  const c = Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl);
+  return Math.acos(Math.max(-1, Math.min(1, c))) / DEG;
+}
+
+/** A steady pseudo-random 0..1 from a string, so dashes on different arcs don't all move in step. */
+function hash01(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 1000) / 1000;
 }
 
 function offsetAround(i: number, n: number, r: number): [number, number] {

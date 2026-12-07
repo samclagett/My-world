@@ -1,6 +1,7 @@
 // The time machine: turns a loaded layer into the same layer as it was in an earlier year.
 // The colour scale stays exactly the same, so colours mean the same thing in every year and changes are easy to see.
 import type { LoadedLayer } from './types';
+import { flowYearAtOrBefore, flowsFor } from './data';
 
 const DEFAULT_TOLERANCE = 2;
 const cache = new WeakMap<LoadedLayer, Map<number, LoadedLayer>>();
@@ -10,6 +11,8 @@ export function yearRange(l: LoadedLayer): [number, number] | null {
   if (!l.def.timeSeries) return null;
   let min = Infinity;
   for (const s of Object.values(l.data.series)) if (s.length) min = Math.min(min, s[0][0]);
+  // Flow layers can only go back as far as their flows do.
+  if (l.data.flows) min = Math.max(min, Math.min(...Object.keys(l.data.flows.years).map(Number)));
   if (!Number.isFinite(min) || min >= l.data.latestYear) return null;
   return [min, l.data.latestYear];
 }
@@ -40,11 +43,14 @@ export function atYear(l: LoadedLayer, year: number | null): LoadedLayer {
   }
   const entries = Object.entries(values).map(([iso, [value, y]]) => ({ iso, value, year: y }));
   const ranked = entries.sort((a, b) => b.value - a.value);
+  const flowYear = l.data.flows ? flowYearAtOrBefore(l.data, year, tol) : undefined;
   const out: LoadedLayer = {
     ...l,
     data: { ...l.data, values, series, latestYear: year, countries: ranked.length },
     ranked,
     rank: new Map(ranked.map((e, i) => [e.iso, i + 1])),
+    flows: flowYear !== undefined ? flowsFor(l.data, flowYear) ?? [] : l.data.flows ? [] : undefined,
+    flowYear,
   };
   perYear.set(year, out);
   return out;

@@ -11,11 +11,13 @@ import type { CategoryId } from './categories';
  * - rings:      pulsing rings and a glowing hotspot at each country's centre
  * - events:     live events at their exact location (earthquakes, cyclones...): a glowing dot each,
  *               with pulsing rings on the strongest. Older events fade. Needs an events data file.
+ * - flows:      animated arcs streaming from one country to another (trade, refugees...). Width and brightness
+ *               show size. Tap a country to see only its flows. Needs a flows data file.
  *
  * Only one layer at a time can colour the countries. When two country-colour layers are stacked,
  * the most recently added one keeps the colours and the other switches to bars automatically.
  */
-export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings' | 'events';
+export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings' | 'events' | 'flows';
 
 export type ScaleType = 'linear' | 'sqrt' | 'log';
 
@@ -53,6 +55,11 @@ export interface LayerDefinition {
   showTotal?: boolean;
   /** Event layers: what the events are, for sentences like "312 earthquakes of magnitude 4.5+ in the past 30 days". */
   events?: { noun: string; nounOne: string; window: string; formatValue?: (v: number) => string };
+  /**
+   * Flow layers: words for the sidebar, e.g. { out: 'Exports', in: 'Imports', verbOut: 'buyers', verbIn: 'suppliers' }.
+   * `valueNoun` says what each country's own number is (the `values` in the data file); `totalNoun` follows the world total.
+   */
+  flowText?: { out: string; in: string; verbOut: string; verbIn: string; valueNoun: string; totalNoun: string };
   /** Has a year-by-year series (feeds the trends in the sidebar and the time slider). */
   timeSeries?: boolean;
   /**
@@ -79,7 +86,25 @@ export interface LayerFile {
   series: Record<string, [number, number][]>;
   /** Event layers only: every event, strongest first. */
   events?: EventPoint[];
+  /** Flow layers only. */
+  flows?: FlowData;
 }
+
+/**
+ * Flows, packed small: `codes` lists the countries once, and each year's flows are a flat list of
+ * [from index, to index, value, from index, to index, value, ...], biggest first.
+ * Each year keeps the biggest flows worldwide plus every country's own biggest few, so a tap on
+ * any country still shows its flows.
+ */
+export interface FlowData {
+  codes: string[];
+  years: Record<string, number[]>;
+  /** Total of every flow in that year (including the small ones left out of the file). */
+  totals?: Record<string, number>;
+}
+
+/** One flow, unpacked. */
+export interface Flow { from: string; to: string; value: number }
 
 export interface EventPoint {
   id: string;
@@ -109,6 +134,9 @@ export interface LoadedLayer {
   ranked: { iso: string; value: number; year: number }[];
   rank: Map<string, number>;
   format: (v: number) => string;
+  /** Flow layers: the flows for the year on show, biggest first, and the year they're from. */
+  flows?: Flow[];
+  flowYear?: number;
 }
 
 export function defineLayer(def: LayerDefinition): LayerDefinition {
