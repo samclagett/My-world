@@ -37,7 +37,8 @@ jobs:
             echo "No data changes."
           else
             git commit -m "Refresh live events ($(date -u +%Y-%m-%dT%H:%MZ))"
-            git pull --rebase --autostash
+            # If another run pushed data meanwhile, keep this run's fresher files.
+            git pull --rebase -X theirs --autostash
             git push
           fi
       - name: Report failed sources
