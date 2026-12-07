@@ -1,7 +1,7 @@
 // The slim sidebar. Shows the world's highest values when zoomed out, and fills with a country's
 // numbers when you tap it (or zoom in on it).
 import type { LoadedLayer } from '../layers/types';
-import type { EventPoint, LayerDefinition } from '../layers/types';
+import type { EventPoint, Flow, LayerDefinition } from '../layers/types';
 import type { Place } from '../globe/engine';
 import { formatPercent } from '../layers/format';
 import { sparkline } from './sparkline';
@@ -43,7 +43,7 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
         ${p.mode === 'selected' ? '<button class="icon-btn close-country" aria-label="Back to world view">✕</button>' : '<button class="icon-btn sheet-toggle" aria-label="Expand">⌃</button>'}
       </header>
       <div class="panel-body">
-        ${top.map((l) => countryCard(l, c.iso)).join('')}
+        ${top.map((l) => countryCard(l, c.iso, p)).join('')}
         ${p.inactive.length ? `<div class="more"><p class="eyebrow">Add a layer</p>${p.inactive.map((l) => `<button class="chip add-layer" data-id="${esc(l.id)}">+ ${esc(l.shortName)}</button>`).join('')}</div>` : ''}
       </div>`;
   }
@@ -60,6 +60,7 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
 
 function worldCard(l: LoadedLayer, p: SidebarProps): string {
   if (l.data.events) return eventsWorldCard(l);
+  if (l.flows) return flowsWorldCard(l, p);
   const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);
   const top5 = list.slice(0, 5);
   const max = top5[0]?.value || 1;
@@ -82,8 +83,9 @@ function worldCard(l: LoadedLayer, p: SidebarProps): string {
   </section>`;
 }
 
-function countryCard(l: LoadedLayer, iso: string): string {
+function countryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
   if (l.data.events) return eventsCountryCard(l, iso);
+  if (l.flows) return flowsCountryCard(l, iso, p);
   const v = l.data.values[iso];
   if (!v) {
     return `<section class="card"><h3>${esc(l.def.shortName)}</h3><p class="muted">No data for this country.</p></section>`;
@@ -161,4 +163,51 @@ function timeAgo(iso: string): string {
   if (h < 24) return `${Math.round(h)} h ago`;
   const d = Math.round(h / 24);
   return d === 1 ? 'yesterday' : `${d} days ago`;
+}
+
+// ---------- Flow layers (trade, refugees) ----------
+
+function flowsWorldCard(l: LoadedLayer, p: SidebarProps): string {
+  const flows = l.flows ?? [];
+  const year = l.flowYear ?? l.data.latestYear;
+  const total = l.data.flows?.totals?.[String(year)];
+  return `<section class="card">
+    <h3>${esc(l.def.shortName)} <span class="muted small">${esc(year)}</span></h3>
+    ${total ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.unit)} in all, between countries</span></p>` : ''}
+    <p class="muted small">${flows.length ? 'Biggest flows:' : 'No flows recorded for this year.'}</p>
+    ${flowList(l, flows.slice(0, 6), p, null)}
+    <p class="desc">${esc(l.def.description)}</p>
+  </section>`;
+}
+
+function flowsCountryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
+  const flows = l.flows ?? [];
+  const txt = l.def.flowText ?? { out: 'Out', in: 'In', verbOut: 'to', verbIn: 'from', valueNoun: 'Total' };
+  const out = flows.filter((f) => f.from === iso);
+  const inn = flows.filter((f) => f.to === iso);
+  const v = l.data.values[iso];
+  const section = (title: string, list: Flow[]) =>
+    list.length ? `<p class="muted small flow-head">${esc(title)}</p>${flowList(l, list.slice(0, 5), p, iso)}` : '';
+  const body = section(`${txt.out}: biggest ${txt.verbOut}`, out) + section(`${txt.in}: biggest ${txt.verbIn}`, inn);
+  return `<section class="card">
+    <h3>${esc(l.def.shortName)} <span class="muted small">${esc(l.flowYear ?? l.data.latestYear)}</span></h3>
+    ${v ? `<p class="big" style="--accent:${l.color(v[0])}">${esc(l.format(v[0]))} <span class="unit">${esc(l.def.unit)} · ${esc(txt.valueNoun)}${v[1] !== (l.flowYear ?? v[1]) ? ` (${esc(v[1])})` : ''}</span></p>` : ''}
+    ${body || '<p class="muted">No recorded flows for this country.</p>'}
+  </section>`;
+}
+
+/** Rows of flows. With `iso`, each row names the partner; without, "From → To". */
+function flowList(l: LoadedLayer, list: Flow[], p: SidebarProps, iso: string | null): string {
+  if (!list.length) return '';
+  const max = list[0].value || 1;
+  return `<ol class="toplist flowlist">${list
+    .map((f) => {
+      const other = iso ? (f.from === iso ? f.to : f.from) : f.from;
+      const label = iso ? esc(p.countryName(other)) : `${esc(p.countryName(f.from))} <span class="arrow">→</span> ${esc(p.countryName(f.to))}`;
+      return `<li><button data-iso="${esc(other)}">
+        <span class="tl-name">${label}</span>
+        <span class="tl-bar"><span style="width:${Math.max(4, (f.value / max) * 100)}%;background:${l.color(f.value)}"></span></span>
+        <span class="tl-val">${esc(l.format(f.value))}</span></button></li>`;
+    })
+    .join('')}</ol>`;
 }

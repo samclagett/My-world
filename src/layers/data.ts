@@ -1,6 +1,6 @@
 // Loads layer data files and builds scales. Files are cached after the first load.
 import { scaleLinear, scaleLog, scaleSqrt } from 'd3-scale';
-import type { LayerDefinition, LayerFile, LoadedLayer } from './types';
+import type { Flow, LayerDefinition, LayerFile, LoadedLayer } from './types';
 import { formatNumber } from './format';
 
 const cache = new Map<string, Promise<LoadedLayer>>();
@@ -22,7 +22,7 @@ function buildScale(def: LayerDefinition, values: number[]): { t: (v: number) =>
   if (def.scale.domain) domain = def.scale.domain;
   else if (type === 'log') {
     const pos = sorted.filter((v) => v > 0);
-    domain = [quantile(pos, 0.02), quantile(pos, 0.98)];
+    domain = [quantile(pos, 0.02), quantile(pos, def.style === 'flows' ? 0.995 : 0.98)];
   } else domain = [Math.min(0, sorted[0] ?? 0), quantile(sorted, 0.97)];
   if (domain[1] <= domain[0]) domain = [domain[0], domain[0] + 1];
 
@@ -34,6 +34,24 @@ function buildScale(def: LayerDefinition, values: number[]): { t: (v: number) =>
         : scaleLinear().domain(domain);
   s.range([0, 1]).clamp(true);
   return { t: (v: number) => (type === 'log' && v <= 0 ? 0 : s(v)), domain };
+}
+
+/** The flows for one year, unpacked, biggest first. */
+export function flowsFor(data: LayerFile, year: number): Flow[] | undefined {
+  const f = data.flows;
+  const packed = f?.years[String(year)];
+  if (!f || !packed) return undefined;
+  const out: Flow[] = [];
+  for (let i = 0; i + 2 < packed.length; i += 3) out.push({ from: f.codes[packed[i]], to: f.codes[packed[i + 1]], value: packed[i + 2] });
+  return out.sort((a, b) => b.value - a.value);
+}
+
+/** The most recent year at or before `year` (within `tolerance` years) that has flows. */
+export function flowYearAtOrBefore(data: LayerFile, year: number, tolerance = Infinity): number | undefined {
+  if (!data.flows) return undefined;
+  let best: number | undefined;
+  for (const y of Object.keys(data.flows.years).map(Number)) if (y <= year && year - y <= tolerance && (best === undefined || y > best)) best = y;
+  return best;
 }
 
 export function loadLayer(def: LayerDefinition): Promise<LoadedLayer> {
@@ -48,7 +66,14 @@ export function loadLayer(def: LayerDefinition): Promise<LoadedLayer> {
         const entries = Object.entries(data.values)
           .map(([iso, [value, year]]) => ({ iso, value, year }))
           .filter((e) => Number.isFinite(e.value));
-        const scaleValues = data.events ? data.events.map((e) => e.value) : entries.map((e) => e.value);
+        const flowYear = data.flows ? flowYearAtOrBefore(data, data.latestYear) : undefined;
+        const flows = flowYear !== undefined ? flowsFor(data, flowYear) : undefined;
+        // Flow layers scale by the size of the flows (the biggest few hundred), not by the country totals.
+        const scaleValues = data.events
+          ? data.events.map((e) => e.value)
+          : flows
+            ? flows.slice(0, 300).map((f) => f.value)
+            : entries.map((e) => e.value);
         const { t, domain } = buildScale(def, scaleValues);
         const ranked = [...entries].sort((a, b) => b.value - a.value);
         const rank = new Map(ranked.map((e, i) => [e.iso, i + 1]));
@@ -61,6 +86,8 @@ export function loadLayer(def: LayerDefinition): Promise<LoadedLayer> {
           ranked,
           rank,
           format: def.format ?? formatNumber,
+          flows,
+          flowYear,
         };
       });
     p.catch(() => cache.delete(def.id));

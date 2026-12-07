@@ -155,3 +155,69 @@ export async function buildEventsFile({ id, unit, source, events, notes, minEven
   // Full time, not just the date: these refresh several times a day.
   return { id, unit, latestYear: year, updated: new Date().toISOString().slice(0, 16) + 'Z', source, notes, countries: Object.keys(values).length, events: clean, values, series: {} };
 }
+
+/**
+ * The file format for flow layers (trade, refugees): a normal layer file (each country's own number, with
+ * its history) plus `flows`, packed small. For each year we keep the biggest `keepTop` flows worldwide and
+ * every country's biggest few in and out, so tapping any country still shows its main partners.
+ */
+export function buildFlowFile({ id, unit, source, flows, totals, notes, fromYear = 1990, maxYear = Infinity, keepTop = 250, perCountry = 4, perCountryLatest = 8 }) {
+  const byYear = new Map();
+  for (const f of flows) {
+    const from = normaliseIso(f.from);
+    const to = normaliseIso(f.to);
+    if (!from || !to || from === to || !Number.isFinite(f.value) || f.value <= 0 || f.year > maxYear || f.year < fromYear) continue;
+    if (!byYear.has(f.year)) byYear.set(f.year, new Map());
+    const m = byYear.get(f.year);
+    const key = `${from}|${to}`;
+    m.set(key, (m.get(key) ?? 0) + f.value);
+  }
+  if (!byYear.size) throw new Error(`${id}: no flows found`);
+  const latestYear = Math.max(...byYear.keys());
+
+  // Each country's own number: given, or the total it sends out.
+  let rows = totals;
+  if (!rows) {
+    rows = [];
+    for (const [year, m] of byYear) {
+      const out = new Map();
+      for (const [k, v] of m) { const from = k.split('|')[0]; out.set(from, (out.get(from) ?? 0) + v); }
+      for (const [iso, value] of out) rows.push({ iso, year, value });
+    }
+  }
+  const file = buildLayerFile({ id, unit, source, rows, fromYear, maxYear, notes });
+
+  const codes = [];
+  const index = new Map();
+  const idx = (iso) => {
+    if (!index.has(iso)) { index.set(iso, codes.length); codes.push(iso); }
+    return index.get(iso);
+  };
+  const years = {};
+  const yearTotals = {};
+  let kept = 0;
+  for (const [year, m] of [...byYear].sort((a, b) => a[0] - b[0])) {
+    const list = [...m].map(([k, v]) => { const [from, to] = k.split('|'); return { from, to, v }; }).sort((a, b) => b.v - a.v);
+    yearTotals[year] = Math.round(round(list.reduce((s, f) => s + f.v, 0)));
+    const keep = new Set(list.slice(0, keepTop));
+    const n = year === latestYear ? perCountryLatest : perCountry;
+    const outCount = new Map();
+    const inCount = new Map();
+    for (const f of list) {
+      const o = outCount.get(f.from) ?? 0;
+      const i = inCount.get(f.to) ?? 0;
+      if (o < n || i < n) keep.add(f);
+      outCount.set(f.from, o + 1);
+      inCount.set(f.to, i + 1);
+    }
+    const packed = [];
+    // Three significant figures is plenty for drawing, and keeps the file small.
+    for (const f of list) if (keep.has(f)) packed.push(idx(f.from), idx(f.to), Math.round(round(f.v, 3)));
+    years[year] = packed;
+    kept += packed.length / 3;
+  }
+  const latestCount = years[latestYear].length / 3;
+  if (latestCount < 50) throw new Error(`${id}: only ${latestCount} flows in ${latestYear}, refusing to write`);
+  console.log(`  flows: ${byYear.size} years, ${kept} kept (${latestCount} in ${latestYear})`);
+  return { ...file, latestYear: Math.max(file.latestYear, latestYear), flows: { codes, years, totals: yearTotals } };
+}
