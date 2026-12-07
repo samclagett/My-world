@@ -37,29 +37,51 @@ export async function owidGrapher(slug, { column } = {}) {
 }
 
 /**
- * Our World in Data's CO2 dataset on GitHub (github.com/owid/co2-data).
- * Built from the Global Carbon Budget. Licence: CC BY 4.0.
+ * Our World in Data's curated datasets on GitHub (github.com/owid/co2-data and github.com/owid/energy-data).
+ * Built from the Global Carbon Budget (CO2) and the Energy Institute / Ember (energy). Licence: CC BY 4.0.
+ * These big CSVs are downloaded once per run and shared between layers.
  */
-export async function owidCo2(column) {
-  const csv = await fetchText('https://raw.githubusercontent.com/owid/co2-data/master/owid-co2-data.csv', { timeoutMs: 120_000 });
-  const table = parseCsv(csv);
-  if (!table.length || !(column in table[0])) throw new Error(`owid co2-data: column ${column} missing`);
+const OWID_GITHUB = {
+  co2: { url: 'https://raw.githubusercontent.com/owid/co2-data/master/owid-co2-data.csv', citation: 'Global Carbon Budget, via Our World in Data' },
+  energy: { url: 'https://raw.githubusercontent.com/owid/energy-data/master/owid-energy-data.csv', citation: 'Energy Institute Statistical Review and Ember, via Our World in Data' },
+};
+const owidGithubCache = new Map();
+export async function owidGithub(dataset, column) {
+  const ds = OWID_GITHUB[dataset];
+  if (!ds) throw new Error(`unknown OWID GitHub dataset ${dataset}`);
+  if (!owidGithubCache.has(dataset)) {
+    const p = fetchText(ds.url, { timeoutMs: 120_000 }).then(parseCsv);
+    p.catch(() => owidGithubCache.delete(dataset));
+    owidGithubCache.set(dataset, p);
+  }
+  const table = await owidGithubCache.get(dataset);
+  if (!table.length || !(column in table[0])) throw new Error(`owid ${dataset}-data: column ${column} missing`);
   return {
     rows: table.map((r) => ({ iso: r.iso_code, year: Number(r.year), value: r[column] === '' ? NaN : Number(r[column]) })),
-    meta: { published: null, citation: 'Global Carbon Budget, via Our World in Data' },
+    meta: { published: null, citation: ds.citation },
   };
 }
+
+export const owidCo2 = (column) => owidGithub('co2', column);
 
 /**
  * World Bank Indicators API (v2). No key needed. Licence: CC BY 4.0.
  * https://datahelpdesk.worldbank.org/knowledgebase/articles/889392
  */
+let wbCountries = null;
+function worldBankCountries() {
+  // The API mixes real countries with aggregates (World, regions, income groups). Keep countries only.
+  wbCountries ??= fetchJson('https://api.worldbank.org/v2/country?format=json&per_page=400').then(
+    (list) => new Set(list[1].filter((c) => c.region?.value !== 'Aggregates').map((c) => c.id)),
+  );
+  wbCountries.catch(() => { wbCountries = null; });
+  return wbCountries;
+}
+
 export async function worldBank(indicator, { fromYear = 1990 } = {}) {
   const toYear = new Date().getUTCFullYear();
   const url = `https://api.worldbank.org/v2/country/all/indicator/${indicator}?format=json&per_page=20000&date=${fromYear}:${toYear}`;
-  // The API mixes real countries with aggregates (World, regions, income groups). Keep countries only.
-  const countryList = await fetchJson('https://api.worldbank.org/v2/country?format=json&per_page=400');
-  const realCountries = new Set(countryList[1].filter((c) => c.region?.value !== 'Aggregates').map((c) => c.id));
+  const realCountries = await worldBankCountries();
   const rows = [];
   let page = 1;
   let pages = 1;

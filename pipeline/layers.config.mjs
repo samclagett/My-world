@@ -1,7 +1,10 @@
 // One entry per data layer. To add a layer's data: add an entry here and a matching folder in src/layers.
-import { owidGrapher, owidCo2, worldBank } from './lib/sources.mjs';
+// Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990).
+import { owidGrapher, owidCo2, owidGithub, worldBank } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
+// For sources that include projections or a partial current year.
+const lastFullYear = currentYear - 1;
 
 export default [
   {
@@ -49,5 +52,238 @@ export default [
       licence: 'CC BY 4.0',
     },
     fetch: () => worldBank('NY.GDP.PCAP.PP.KD'),
+  },
+
+  // ---------- Phase 2 layers (one per line of the W2GAFA list where free, reliable data exists) ----------
+  {
+    id: 'forest-cover',
+    unit: '% of land area',
+    source: { name: 'UN Food and Agriculture Organization (FAO), via World Bank', url: 'https://data.worldbank.org/indicator/AG.LND.FRST.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('AG.LND.FRST.ZS'),
+  },
+  {
+    id: 'temperature-anomaly',
+    unit: '°C vs 1991–2020',
+    source: { name: 'Copernicus Climate Change Service (ERA5), via Our World in Data', url: 'https://ourworldindata.org/grapher/annual-temperature-anomalies', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('annual-temperature-anomalies'),
+    maxYear: lastFullYear,
+    fromYear: 1950,
+  },
+  {
+    id: 'protected-land',
+    unit: '% of land area',
+    source: { name: 'UNEP-WCMC World Database on Protected Areas, via World Bank', url: 'https://data.worldbank.org/indicator/ER.LND.PTLD.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('ER.LND.PTLD.ZS'),
+  },
+  {
+    id: 'marine-protected',
+    unit: '% of territorial waters',
+    source: { name: 'UNEP-WCMC World Database on Protected Areas, via World Bank', url: 'https://data.worldbank.org/indicator/ER.MRN.PTMR.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('ER.MRN.PTMR.ZS'),
+  },
+  {
+    id: 'red-list-index',
+    unit: 'index (0–1)',
+    source: { name: 'IUCN Red List and BirdLife International (UN SDG data), via Our World in Data', url: 'https://ourworldindata.org/grapher/red-list-index', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('red-list-index'),
+  },
+  {
+    id: 'safe-drinking-water',
+    unit: '% of people',
+    source: { name: 'WHO/UNICEF Joint Monitoring Programme, via World Bank', url: 'https://data.worldbank.org/indicator/SH.H2O.SMDW.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SH.H2O.SMDW.ZS'),
+  },
+  {
+    id: 'safe-sanitation',
+    unit: '% of people',
+    source: { name: 'WHO/UNICEF Joint Monitoring Programme, via World Bank', url: 'https://data.worldbank.org/indicator/SH.STA.SMSS.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SH.STA.SMSS.ZS'),
+  },
+  {
+    id: 'water-stress',
+    unit: '% of renewable water used',
+    source: { name: 'UN Food and Agriculture Organization (FAO AQUASTAT), via World Bank', url: 'https://data.worldbank.org/indicator/ER.H2O.FWST.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('ER.H2O.FWST.ZS'),
+  },
+  {
+    id: 'renewable-electricity',
+    unit: '% of electricity',
+    source: { name: 'Ember and Energy Institute, via Our World in Data', url: 'https://github.com/owid/energy-data', licence: 'CC BY 4.0' },
+    fetch: () => owidGithub('energy', 'renewables_share_elec'),
+  },
+  {
+    id: 'electricity-access',
+    unit: '% of people',
+    source: { name: 'World Bank, IEA, IRENA, UN Statistics Division and WHO (SDG 7 tracking), via World Bank', url: 'https://data.worldbank.org/indicator/EG.ELC.ACCS.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('EG.ELC.ACCS.ZS'),
+  },
+  {
+    id: 'energy-per-person',
+    unit: 'kWh per person',
+    source: { name: 'Energy Institute and US EIA, via Our World in Data', url: 'https://github.com/owid/energy-data', licence: 'CC BY 4.0' },
+    fetch: () => owidGithub('energy', 'energy_per_capita'),
+  },
+  {
+    id: 'undernourishment',
+    unit: '% of people',
+    source: { name: 'UN Food and Agriculture Organization (FAO), via World Bank', url: 'https://data.worldbank.org/indicator/SN.ITK.DEFC.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SN.ITK.DEFC.ZS'),
+  },
+  {
+    id: 'child-stunting',
+    unit: '% of children under 5',
+    source: { name: 'UNICEF, WHO and World Bank Joint Malnutrition Estimates, via World Bank', url: 'https://data.worldbank.org/indicator/SH.STA.STNT.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SH.STA.STNT.ZS'),
+  },
+  {
+    id: 'military-spending',
+    unit: '% of GDP',
+    source: { name: 'Stockholm International Peace Research Institute (SIPRI), via World Bank', url: 'https://data.worldbank.org/indicator/MS.MIL.XPND.GD.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('MS.MIL.XPND.GD.ZS'),
+  },
+  {
+    id: 'refugees-hosted',
+    unit: 'refugees',
+    source: { name: 'UN Refugee Agency (UNHCR), via World Bank', url: 'https://data.worldbank.org/indicator/SM.POP.REFG', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SM.POP.REFG'),
+  },
+  {
+    id: 'refugees-origin',
+    unit: 'refugees',
+    source: { name: 'UN Refugee Agency (UNHCR), via World Bank', url: 'https://data.worldbank.org/indicator/SM.POP.REFG.OR', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SM.POP.REFG.OR'),
+  },
+  {
+    id: 'income-inequality',
+    unit: 'Gini index (0–100)',
+    source: { name: 'World Bank Poverty and Inequality Platform', url: 'https://data.worldbank.org/indicator/SI.POV.GINI', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SI.POV.GINI'),
+  },
+  {
+    id: 'unemployment',
+    unit: '% of labour force',
+    source: { name: 'International Labour Organization (ILO), via World Bank', url: 'https://data.worldbank.org/indicator/SL.UEM.TOTL.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SL.UEM.TOTL.ZS'),
+  },
+  {
+    id: 'inflation',
+    unit: '% a year',
+    source: { name: 'International Monetary Fund (IMF), via World Bank', url: 'https://data.worldbank.org/indicator/FP.CPI.TOTL.ZG', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('FP.CPI.TOTL.ZG'),
+  },
+  {
+    id: 'extreme-poverty',
+    unit: '% of people',
+    source: { name: 'World Bank Poverty and Inequality Platform', url: 'https://data.worldbank.org/indicator/SI.POV.DDAY', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SI.POV.DDAY'),
+  },
+  {
+    id: 'top-10-income-share',
+    unit: '% of income',
+    source: { name: 'World Bank Poverty and Inequality Platform', url: 'https://data.worldbank.org/indicator/SI.DST.10TH.10', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SI.DST.10TH.10'),
+  },
+  {
+    id: 'population',
+    unit: 'people',
+    source: { name: 'UN World Population Prospects and national statistics, via World Bank', url: 'https://data.worldbank.org/indicator/SP.POP.TOTL', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SP.POP.TOTL'),
+  },
+  {
+    id: 'urban-population',
+    unit: '% of people',
+    source: { name: 'UN World Urbanization Prospects, via World Bank', url: 'https://data.worldbank.org/indicator/SP.URB.TOTL.IN.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SP.URB.TOTL.IN.ZS'),
+  },
+  {
+    id: 'fertility-rate',
+    unit: 'births per woman',
+    source: { name: 'UN World Population Prospects, via World Bank', url: 'https://data.worldbank.org/indicator/SP.DYN.TFRT.IN', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SP.DYN.TFRT.IN'),
+  },
+  {
+    id: 'median-age',
+    unit: 'years',
+    source: { name: 'UN World Population Prospects, via Our World in Data', url: 'https://ourworldindata.org/grapher/median-age', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('median-age'),
+    maxYear: lastFullYear,
+  },
+  {
+    id: 'electoral-democracy',
+    unit: 'index (0–1)',
+    source: { name: 'V-Dem Institute, via Our World in Data', url: 'https://ourworldindata.org/grapher/electoral-democracy-index', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('electoral-democracy-index'),
+  },
+  {
+    id: 'corruption-perceptions',
+    unit: 'score (0–100)',
+    source: { name: 'Transparency International, via Our World in Data', url: 'https://ourworldindata.org/grapher/ti-corruption-perception-index', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('ti-corruption-perception-index'),
+  },
+  {
+    id: 'human-rights-index',
+    unit: 'index (0–1)',
+    source: { name: 'V-Dem Institute, via Our World in Data', url: 'https://ourworldindata.org/grapher/human-rights-index-vdem', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('human-rights-index-vdem'),
+  },
+  {
+    id: 'women-in-parliament',
+    unit: '% of seats',
+    source: { name: 'Inter-Parliamentary Union (IPU), via World Bank', url: 'https://data.worldbank.org/indicator/SG.GEN.PARL.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SG.GEN.PARL.ZS'),
+  },
+  {
+    id: 'women-in-work',
+    unit: '% of women 15+',
+    source: { name: 'International Labour Organization (ILO), via World Bank', url: 'https://data.worldbank.org/indicator/SL.TLF.CACT.FE.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SL.TLF.CACT.FE.ZS'),
+  },
+  {
+    id: 'life-expectancy',
+    unit: 'years',
+    source: { name: 'UN World Population Prospects, via World Bank', url: 'https://data.worldbank.org/indicator/SP.DYN.LE00.IN', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SP.DYN.LE00.IN'),
+  },
+  {
+    id: 'child-mortality',
+    unit: 'deaths per 1,000 births',
+    source: { name: 'UN Inter-agency Group for Child Mortality Estimation (UNICEF, WHO, World Bank, UN DESA), via World Bank', url: 'https://data.worldbank.org/indicator/SH.DYN.MORT', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SH.DYN.MORT'),
+  },
+  {
+    id: 'maternal-mortality',
+    unit: 'per 100,000 births',
+    source: { name: 'WHO, UNICEF, UNFPA, World Bank and UN Population Division, via World Bank', url: 'https://data.worldbank.org/indicator/SH.STA.MMRT', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SH.STA.MMRT'),
+  },
+  {
+    id: 'adult-literacy',
+    unit: '% of adults',
+    source: { name: 'UNESCO Institute for Statistics, via World Bank', url: 'https://data.worldbank.org/indicator/SE.ADT.LITR.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SE.ADT.LITR.ZS'),
+  },
+  {
+    id: 'school-completion',
+    unit: '% of children',
+    source: { name: 'UNESCO Institute for Statistics, via World Bank', url: 'https://data.worldbank.org/indicator/SE.SEC.CMPT.LO.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('SE.SEC.CMPT.LO.ZS'),
+  },
+  {
+    id: 'prison-population',
+    unit: 'per 100,000 people',
+    source: { name: 'World Prison Brief (ICPR, Birkbeck, University of London), via Our World in Data', url: 'https://ourworldindata.org/grapher/prison-population-rate', licence: 'CC BY 4.0' },
+    fetch: () => owidGrapher('prison-population-rate'),
+  },
+  {
+    id: 'homicide-rate',
+    unit: 'per 100,000 people',
+    source: { name: 'UN Office on Drugs and Crime (UNODC), via World Bank', url: 'https://data.worldbank.org/indicator/VC.IHR.PSRC.P5', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('VC.IHR.PSRC.P5'),
+  },
+  {
+    id: 'trade-share',
+    unit: '% of GDP',
+    source: { name: 'World Bank and OECD national accounts', url: 'https://data.worldbank.org/indicator/NE.TRD.GNFS.ZS', licence: 'CC BY 4.0' },
+    fetch: () => worldBank('NE.TRD.GNFS.ZS'),
   },
 ];

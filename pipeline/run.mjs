@@ -21,6 +21,7 @@ for (const layer of selected) {
       source: { ...layer.source, published: meta.published ?? null, citation: meta.citation ?? null },
       rows,
       maxYear: layer.maxYear,
+      fromYear: layer.fromYear,
       notes: layer.notes,
     });
     await writeJson(`layers/${layer.id}.json`, file);

@@ -49,8 +49,14 @@ export interface LayerDefinition {
   labelTop?: number;
   /** Show a world total in the sidebar (only for counts that add up, like deaths). */
   showTotal?: boolean;
-  /** Has a year-by-year series (feeds trends now, and the time slider later). */
+  /** Has a year-by-year series (feeds the trends in the sidebar and the time slider). */
   timeSeries?: boolean;
+  /**
+   * On the time slider, how many years back to look for a value when a country has none for the chosen year.
+   * Survey-based data (poverty, literacy) is only measured every few years, so it needs a bigger window.
+   * The sidebar always shows the year each number is really from. Default 2.
+   */
+  yearTolerance?: number;
 }
 
 /** The JSON file written by the pipeline for each layer. */
