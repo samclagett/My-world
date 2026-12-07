@@ -1,7 +1,7 @@
 name: Probe flow sources (temporary)
 on:
   push:
-    paths: ['.github/workflows/probe.yml']
+    branches: ['claude/**']
 jobs:
   probe:
     runs-on: ubuntu-latest
