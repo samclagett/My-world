@@ -16,9 +16,15 @@ export async function owidGrapher(slug, { column } = {}) {
   const table = parseCsv(csv);
   if (!table.length) throw new Error(`OWID ${slug}: empty CSV`);
   const keys = Object.keys(table[0]);
-  const col = column ?? keys.find((k) => !['Entity', 'Code', 'Year', 'Day'].includes(k));
+  // Header names differ by export option ("Entity, Code, Year" or "entity, code, year"), so match loosely.
+  const find = (name) => keys.find((k) => k.toLowerCase() === name);
+  const codeKey = find('code');
+  const yearKey = find('year');
+  if (!codeKey || !yearKey) throw new Error(`OWID ${slug}: no code/year columns in ${keys.join(', ')}`);
+  const col = column ?? keys.find((k) => !['entity', 'code', 'year', 'day'].includes(k.toLowerCase()));
   if (!col || !keys.includes(col)) throw new Error(`OWID ${slug}: column ${col} not found in ${keys.join(', ')}`);
-  const rows = table.map((r) => ({ iso: r.Code, year: Number(r.Year), value: r[col] === '' ? NaN : Number(r[col]) }));
+  console.log(`  columns: ${keys.join(', ')} → using "${col}"`);
+  const rows = table.map((r) => ({ iso: r[codeKey], year: Number(r[yearKey]), value: r[col] === '' ? NaN : Number(r[col]) }));
   const colMeta = meta?.columns?.[col] ?? Object.values(meta?.columns ?? {})[0] ?? {};
   return {
     rows,
