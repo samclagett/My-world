@@ -143,7 +143,8 @@ export async function buildEventsFile({ id, unit, source, events, notes, minEven
   const clean = [];
   for (const e of events) {
     if (!Number.isFinite(e.lat) || !Number.isFinite(e.lng) || !Number.isFinite(e.value)) continue;
-    const iso = normaliseIso(e.iso) ?? (countryAt ? await countryAt(e.lat, e.lng) : null);
+    // Where it actually is beats what the feed says (feeds sometimes list a whole region's countries).
+    const iso = (countryAt ? await countryAt(e.lat, e.lng) : null) ?? normaliseIso(e.iso);
     clean.push({ ...e, lat: r(e.lat), lng: r(e.lng), value: round(e.value, 3), iso });
   }
   if (clean.length < minEvents) throw new Error(`${id}: only ${clean.length} events found, refusing to write`);
