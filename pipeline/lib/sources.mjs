@@ -176,9 +176,16 @@ export async function usgsEarthquakes() {
 const GDACS_KIND = { TC: 'Tropical cyclone', FL: 'Flood', VO: 'Volcano', DR: 'Drought', WF: 'Wildfire', EQ: 'Earthquake', TS: 'Tsunami' };
 const GDACS_LEVEL = { green: 1, orange: 2, red: 3 };
 export async function gdacsEvents() {
-  const json = await fetchJson('https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP?eventlist=TC;FL;VO;DR;WF', {
-    headers: { accept: 'application/json' },
-  });
+  // Current events of every type. Two equivalent feeds are tried in turn, in case one is down or changes.
+  let json = null;
+  let lastErr = null;
+  for (const feed of ['EVENTS4APP', 'MAP']) {
+    try {
+      json = await fetchJson(`https://www.gdacs.org/gdacsapi/api/events/geteventlist/${feed}`, { tries: 2, headers: { accept: 'application/json' } });
+      if (Array.isArray(json?.features)) break;
+    } catch (err) { lastErr = err; }
+  }
+  if (!json) throw lastErr ?? new Error('GDACS: no response');
   if (!Array.isArray(json.features)) throw new Error(`GDACS: no features in response ${JSON.stringify(json).slice(0, 200)}`);
   if (json.features[0]) console.log(`  fields: ${Object.keys(json.features[0].properties ?? {}).join(', ')}`);
   const seen = new Set();
