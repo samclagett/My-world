@@ -1,0 +1,48 @@
+# Fetches the live event layers (earthquakes, disaster alerts) and commits any changes.
+# Runs every 6 hours, and on demand. The yearly data layers are refreshed weekly by refresh-data.yml.
+name: Refresh live events
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Shared with refresh-data.yml, so the two never push at the same moment.
+concurrency:
+  group: data-commit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Fetch and clean layer data
+        id: pipeline
+        # If one source is down, the others still update and the old file for the broken one is kept.
+        continue-on-error: true
+        run: node pipeline/run.mjs --events
+      - name: Commit changed data
+        run: |
+          git config user.name "my-world-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "No data changes."
+          else
+            git commit -m "Refresh live events ($(date -u +%Y-%m-%dT%H:%MZ))"
+            # If another run pushed data meanwhile, keep this run's fresher files.
+            git pull --rebase -X theirs --autostash
+            git push
+          fi
+      - name: Report failed sources
+        if: steps.pipeline.outcome == 'failure'
+        run: |
+          echo "::warning::One or more data sources failed. See the 'Fetch and clean layer data' step. data/layers/manifest.json lists which."
+          exit 1

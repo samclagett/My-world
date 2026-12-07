@@ -133,3 +133,25 @@ export function buildLayerFile({ id, unit, source, rows, fromYear = 1990, maxYea
   if (countries < 50) throw new Error(`${id}: only ${countries} countries found, refusing to write (source format may have changed)`);
   return { id, unit, latestYear, updated: today(), source, notes, countries, values, series };
 }
+
+/**
+ * The file format for event layers (earthquakes, disasters): a list of points, plus each country's
+ * strongest event in `values` so the sidebar and rankings work the same as for other layers.
+ */
+export async function buildEventsFile({ id, unit, source, events, notes, minEvents = 1, countryAt }) {
+  const r = (n) => Math.round(n * 100) / 100;
+  const clean = [];
+  for (const e of events) {
+    if (!Number.isFinite(e.lat) || !Number.isFinite(e.lng) || !Number.isFinite(e.value)) continue;
+    // Where it actually is beats what the feed says (feeds sometimes list a whole region's countries).
+    const iso = (countryAt ? await countryAt(e.lat, e.lng) : null) ?? normaliseIso(e.iso);
+    clean.push({ ...e, lat: r(e.lat), lng: r(e.lng), value: round(e.value, 3), iso });
+  }
+  if (clean.length < minEvents) throw new Error(`${id}: only ${clean.length} events found, refusing to write`);
+  clean.sort((a, b) => b.value - a.value || String(b.time).localeCompare(String(a.time)));
+  const year = new Date().getUTCFullYear();
+  const values = {};
+  for (const e of clean) if (e.iso && !values[e.iso]) values[e.iso] = [e.value, year];
+  // Full time, not just the date: these refresh several times a day.
+  return { id, unit, latestYear: year, updated: new Date().toISOString().slice(0, 16) + 'Z', source, notes, countries: Object.keys(values).length, events: clean, values, series: {} };
+}

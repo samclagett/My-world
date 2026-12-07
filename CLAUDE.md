@@ -8,6 +8,7 @@ The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9
 - New layer = `pipeline/layers.config.mjs` entry + `src/layers/<id>/index.ts` (default export `defineLayer({...})`).
   The globe engine (`src/globe/engine.ts`) should not need changes for a new layer.
   Shared colour ramps are in `src/layers/palettes.ts`. Layers with no built data file (per `data/layers/manifest.json`) are hidden.
+- Event layers (`kind: 'events'` in the config, `style: 'events'` in the layer) are points at exact places, refreshed every 6 h by refresh-events.yml.
 - Time slider: `src/layers/time.ts` derives a year's view of a layer from its `series` (colour scale stays fixed).
   Set `timeSeries: true`, and `yearTolerance` for survey data measured every few years.
 - Country codes: ISO3 as used by Natural Earth `ADM0_A3` (Kosovo = KOS). Aliases live in `pipeline/lib/util.mjs`.

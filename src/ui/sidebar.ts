@@ -1,7 +1,7 @@
 // The slim sidebar. Shows the world's highest values when zoomed out, and fills with a country's
 // numbers when you tap it (or zoom in on it).
 import type { LoadedLayer } from '../layers/types';
-import type { LayerDefinition } from '../layers/types';
+import type { EventPoint, LayerDefinition } from '../layers/types';
 import type { Place } from '../globe/engine';
 import { formatPercent } from '../layers/format';
 import { sparkline } from './sparkline';
@@ -18,6 +18,7 @@ export interface SidebarProps {
   onClose: () => void;
   onAddLayer: (id: string) => void;
   onOpenMenu: () => void;
+  onFlyTo: (lat: number, lng: number) => void;
 }
 
 export function renderSidebar(host: HTMLElement, p: SidebarProps) {
@@ -47,6 +48,9 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
       </div>`;
   }
 
+  host.querySelectorAll<HTMLElement>('[data-lat]').forEach((b) =>
+    b.addEventListener('click', () => p.onFlyTo(Number(b.dataset.lat), Number(b.dataset.lng))),
+  );
   host.querySelectorAll<HTMLElement>('[data-iso]').forEach((b) => b.addEventListener('click', () => p.onSelect(b.dataset.iso!)));
   host.querySelector('.close-country')?.addEventListener('click', p.onClose);
   host.querySelector('.open-menu')?.addEventListener('click', p.onOpenMenu);
@@ -55,6 +59,7 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
 }
 
 function worldCard(l: LoadedLayer, p: SidebarProps): string {
+  if (l.data.events) return eventsWorldCard(l);
   const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);
   const top5 = list.slice(0, 5);
   const max = top5[0]?.value || 1;
@@ -78,6 +83,7 @@ function worldCard(l: LoadedLayer, p: SidebarProps): string {
 }
 
 function countryCard(l: LoadedLayer, iso: string): string {
+  if (l.data.events) return eventsCountryCard(l, iso);
   const v = l.data.values[iso];
   if (!v) {
     return `<section class="card"><h3>${esc(l.def.shortName)}</h3><p class="muted">No data for this country.</p></section>`;
@@ -108,4 +114,51 @@ function trendText(series: [number, number][], higherIsBetter?: boolean): string
   // Big jumps read better as "12× higher" than "+1,100%".
   const label = pct >= 300 ? `${(last[1] / from[1]).toFixed(last[1] / from[1] >= 10 ? 0 : 1)}× higher` : formatPercent(pct);
   return `<span class="tr ${cls}">${arrow} ${esc(label)}<small>since ${from[0]}</small></span>`;
+}
+
+// ---------- Event layers (earthquakes, disaster alerts) ----------
+
+function eventsWorldCard(l: LoadedLayer): string {
+  const ev = l.data.events!;
+  const e = l.def.events;
+  return `<section class="card">
+    <h3>${esc(l.def.shortName)} <span class="muted small live">live</span></h3>
+    <p class="big">${ev.length} <span class="unit">${esc(ev.length === 1 ? e?.nounOne ?? 'event' : e?.noun ?? 'events')} ${esc(e?.window ?? '')}</span></p>
+    <p class="muted small">${ev.length ? 'Strongest:' : 'Nothing to report right now.'}</p>
+    <ol class="eventlist">${ev.slice(0, 5).map((x) => eventRow(l, x)).join('')}</ol>
+    <p class="desc">${esc(l.def.description)}</p>
+  </section>`;
+}
+
+function eventsCountryCard(l: LoadedLayer, iso: string): string {
+  const ev = l.data.events!.filter((x) => x.iso === iso);
+  const e = l.def.events;
+  return `<section class="card">
+    <h3>${esc(l.def.shortName)} <span class="muted small live">live</span></h3>
+    ${ev.length
+      ? `<p class="big" style="--accent:${l.color(ev[0].value)}">${ev.length} <span class="unit">${esc(ev.length === 1 ? e?.nounOne ?? 'event' : e?.noun ?? 'events')} ${esc(e?.window ?? '')}</span></p>
+         <ol class="eventlist">${ev.slice(0, 4).map((x) => eventRow(l, x)).join('')}</ol>`
+      : `<p class="muted">None ${esc(e?.window ?? 'right now')}.</p>`}
+  </section>`;
+}
+
+function eventRow(l: LoadedLayer, x: EventPoint): string {
+  const v = l.def.events?.formatValue ? l.def.events.formatValue(x.value) : '';
+  const title = v && x.title.startsWith(v) ? x.title.slice(v.length).replace(/^ · /, '') : x.title;
+  const when = x.time ? timeAgo(x.time) : '';
+  return `<li><button data-lat="${x.lat}" data-lng="${x.lng}">
+    ${v ? `<span class="ev-val" style="color:${l.color(x.value)}">${esc(v)}</span>` : `<span class="ev-dot" style="background:${l.color(x.value)}"></span>`}
+    <span class="ev-text"><span class="ev-title">${esc(title)}</span>
+    <span class="ev-meta">${esc([x.kind, x.detail, when].filter(Boolean).join(' · '))}</span></span>
+  </button>${x.url ? `<a class="ev-link" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Details from the source">↗</a>` : ''}</li>`;
+}
+
+function timeAgo(iso: string): string {
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  const h = ms / 3_600_000;
+  if (h < 1) return 'just now';
+  if (h < 24) return `${Math.round(h)} h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'yesterday' : `${d} days ago`;
 }

@@ -114,6 +114,21 @@ button.chip:hover { color: var(--text); border-color: var(--accent); }
 .more { padding-top: 12px; }
 .empty { padding: 20px 0; display: grid; gap: 12px; justify-items: start; }
 
+/* Event lists (earthquakes, disaster alerts) */
+.live { color: var(--bad); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: 10px; display: inline-flex; align-items: center; gap: 5px; }
+.live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 8px var(--bad); animation: blink 1s infinite alternate; }
+.eventlist { list-style: none; margin: 6px 0 8px; padding: 0; }
+.eventlist li { display: flex; align-items: center; gap: 4px; }
+.eventlist button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 5px 2px; text-align: left; border-radius: 8px; }
+.eventlist button:hover { background: rgba(255, 255, 255, .05); }
+.ev-val { font-weight: 800; font-variant-numeric: tabular-nums; min-width: 38px; font-size: 13px; }
+.ev-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 14px 0 4px; box-shadow: 0 0 8px currentColor; }
+.ev-text { display: flex; flex-direction: column; min-width: 0; }
+.ev-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-link { flex: none; text-decoration: none; color: var(--muted); padding: 4px 6px; border-radius: 6px; }
+.ev-link:hover { color: var(--accent); background: rgba(255, 255, 255, .05); }
+
 /* ---------- Legends ---------- */
 .legends { position: fixed; z-index: 9; left: 12px; bottom: 12px; width: 300px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; max-height: calc(100% - 90px); overflow-y: auto; scrollbar-width: none; transition: left .35s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
 body.menu-open .legends { left: 324px; }

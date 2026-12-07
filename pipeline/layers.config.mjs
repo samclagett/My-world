@@ -1,6 +1,7 @@
 // One entry per data layer. To add a layer's data: add an entry here and a matching folder in src/layers.
+// Event layers (kind: 'events') are points on the map instead of one number per country, and refresh every 6 hours.
 // Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990).
-import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees } from './lib/sources.mjs';
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -289,5 +290,24 @@ export default [
     unit: '% of GDP',
     source: { name: 'World Bank and OECD national accounts', url: 'https://data.worldbank.org/indicator/NE.TRD.GNFS.ZS', licence: 'CC BY 4.0' },
     fetch: () => worldBank('NE.TRD.GNFS.ZS'),
+  },
+  // ---------- Live events: points on the map, refreshed every 6 hours by refresh-events.yml ----------
+  {
+    id: 'earthquakes',
+    kind: 'events',
+    unit: 'magnitude',
+    source: { name: 'U.S. Geological Survey (USGS) Earthquake Hazards Program', url: 'https://earthquake.usgs.gov/earthquakes/map/', licence: 'Public domain' },
+    fetch: () => usgsEarthquakes(),
+    minEvents: 20, // there are always far more than 20 M4.5+ quakes in a month; fewer means the feed is broken
+    notes: 'Earthquakes of magnitude 4.5 and above in the past 30 days.',
+  },
+  {
+    id: 'disaster-alerts',
+    kind: 'events',
+    unit: 'alert level',
+    source: { name: 'Global Disaster Alert and Coordination System (GDACS: UN OCHA and European Commission JRC)', url: 'https://www.gdacs.org/', licence: 'Free to use with attribution' },
+    fetch: () => gdacsEvents(),
+    minEvents: 1,
+    notes: 'Current tropical cyclones, floods, volcanoes, droughts and wildfires, with GDACS alert levels.',
   },
 ];
