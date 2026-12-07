@@ -3,6 +3,8 @@ export interface ViewState {
   layers: string[];
   country: string | null;
   pov: { lat: number; lng: number; altitude: number };
+  /** Year on the time slider; null or missing means the latest data. */
+  year?: number | null;
 }
 
 export interface SavedView {

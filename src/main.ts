@@ -2,18 +2,22 @@ import './styles.css';
 import { geoContains } from 'd3-geo';
 import { GlobeEngine, type CountryFeature, type Place } from './globe/engine';
 import { getQualitySetting, guessQuality, setQualitySetting, watchFrameRate, type Quality, type QualitySetting } from './globe/performance';
-import { LAYERS, LAYERS_BY_ID } from './layers/registry';
+import { LAYERS_BY_ID, availableLayers, setAvailableLayers } from './layers/registry';
 import { dataUrl, loadLayer } from './layers/data';
 import type { LoadedLayer } from './layers/types';
+import { atYear, yearRange } from './layers/time';
 import { renderLayerMenu, createMenuHost } from './ui/layer-menu';
 import { renderLegends } from './ui/legend';
 import { renderSidebar } from './ui/sidebar';
+import { createTimeSlider, renderTimeSlider } from './ui/time-slider';
 import { el, isPhone } from './ui/dom';
 import { toast } from './ui/toast';
 import { viewStore, type SavedView, type ViewState } from './features/saved-views';
 import { readHash, writeHash } from './features/url-state';
 
 const DEFAULT_LAYERS = ['co2-per-capita', 'conflict-deaths'];
+// Read the link before the globe starts writing its own view into the address bar.
+const fromUrl = readHash();
 
 // ---------- State ----------
 const state = {
@@ -25,6 +29,9 @@ const state = {
   menuOpen: !isPhone() && innerWidth > 1100,
   qualitySetting: getQualitySetting() as QualitySetting,
   savedViews: [] as SavedView[],
+  /** Year on the time slider, or null for the latest data. */
+  year: null as number | null,
+  playing: false,
 };
 
 // ---------- Layout ----------
@@ -38,7 +45,8 @@ const topbar = el('header', 'topbar', `
 const menu = createMenuHost();
 const sidebar = el('aside', 'panel sidebar');
 const legends = el('div', 'legends');
-app.append(topbar, menu, sidebar, legends);
+const timebar = createTimeSlider();
+app.append(topbar, menu, sidebar, legends, timebar);
 
 // ---------- Globe ----------
 const initialQuality: Quality = state.qualitySetting === 'auto' ? guessQuality() : state.qualitySetting;
@@ -105,12 +113,65 @@ function selectCountry(iso: string | null) {
   writeHash(currentView());
 }
 
+// ---------- Time slider ----------
+/** The years the active layers cover together (or null if none has a time series). */
+function timeRange(): [number, number] | null {
+  let lo = Infinity, hi = -Infinity;
+  for (const id of state.active) {
+    const l = state.loaded.get(id);
+    const r = l && yearRange(l);
+    if (!r) continue;
+    lo = Math.min(lo, r[0]);
+    hi = Math.max(hi, r[1]);
+  }
+  return Number.isFinite(lo) && hi > lo ? [lo, hi] : null;
+}
+
+function setYear(year: number | null, fromPlayer = false) {
+  if (!fromPlayer && state.playing) stopPlaying();
+  const r = timeRange();
+  if (year !== null && r) year = year >= r[1] ? null : Math.max(r[0], Math.round(year));
+  if (!r) year = null;
+  if (year === state.year) return;
+  state.year = year;
+  renderAll();
+  writeHash(currentView());
+}
+
+let playTimer = 0;
+function togglePlay() {
+  if (state.playing) return stopPlaying();
+  const r = timeRange();
+  if (!r) return;
+  state.playing = true;
+  document.body.classList.add('playing');
+  // Starting from the latest year rewinds to the beginning first.
+  if (state.year === null) setYear(r[0], true);
+  else renderAll();
+  const step = engine.getQuality() === 'high' ? 700 : 1000;
+  playTimer = window.setInterval(() => {
+    const range = timeRange();
+    if (!range || state.year === null) return stopPlaying();
+    setYear(state.year + 1, true);
+    if (state.year === null) stopPlaying();
+  }, step);
+}
+
+function stopPlaying() {
+  clearInterval(playTimer);
+  state.playing = false;
+  document.body.classList.remove('playing');
+  renderAll();
+}
+
 function currentView(): ViewState {
-  return { layers: state.active, country: state.selected, pov: engine.pointOfView() };
+  return { layers: state.active, country: state.selected, pov: engine.pointOfView(), year: state.year };
 }
 
 function applyView(v: Partial<ViewState>) {
   if (v.layers) setActive(v.layers);
+  // The layers may still be loading, so the year is checked against their range once they arrive.
+  if (v.year !== undefined) { if (state.playing) stopPlaying(); state.year = v.year ?? null; }
   if (v.country !== undefined) {
     state.selected = v.country && engine.country(v.country) ? v.country : null;
     engine.select(state.selected, false);
@@ -132,7 +193,10 @@ function setQuality(q: QualitySetting) {
 
 // ---------- Rendering ----------
 function activeLoaded(): LoadedLayer[] {
-  return state.active.map((id) => state.loaded.get(id)).filter((l): l is LoadedLayer => !!l);
+  return state.active
+    .map((id) => state.loaded.get(id))
+    .filter((l): l is LoadedLayer => !!l)
+    .map((l) => atYear(l, state.year));
 }
 
 function renderMenu() {
@@ -166,7 +230,7 @@ function renderSide() {
   const iso = state.selected ?? state.focus;
   renderSidebar(sidebar, {
     layers,
-    inactive: LAYERS.filter((l) => !state.active.includes(l.id)),
+    inactive: availableLayers().filter((l) => !state.active.includes(l.id)),
     country: iso ? engine.country(iso) ?? null : null,
     mode: state.selected ? 'selected' : state.focus ? 'focus' : 'world',
     countryName: (i) => engine.country(i)?.name ?? i,
@@ -178,6 +242,14 @@ function renderSide() {
 }
 
 function renderAll() {
+  // Keep the chosen year inside what the active layers cover (layers can be turned off mid-way).
+  // (Not while layers are still loading: a year from a link waits for its layers.)
+  const range = timeRange();
+  if (!state.loading.size) {
+    if (state.year !== null && (!range || state.year >= range[1])) state.year = null;
+    else if (state.year !== null && range && state.year < range[0]) state.year = range[0];
+  }
+  if (!range && state.playing) { clearInterval(playTimer); state.playing = false; document.body.classList.remove('playing'); }
   const layers = activeLoaded();
   engine.setLayers(layers);
   renderMenu();
@@ -188,6 +260,13 @@ function renderAll() {
     onRemove: (id) => toggleLayer(id),
     onBringToTop: bringToTop,
   });
+  renderTimeSlider(timebar, {
+    range,
+    year: state.year,
+    playing: state.playing,
+    onYear: (y) => setYear(y),
+    onPlayToggle: togglePlay,
+  });
   document.body.dataset.layers = String(layers.length);
 }
 
@@ -197,7 +276,14 @@ topbar.querySelector('.home-btn')!.addEventListener('click', () => {
   const pov = engine.pointOfView();
   engine.flyTo(pov.lat * 0.3, pov.lng, isPhone() ? 3.3 : 2.4, 1200);
 });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') selectCountry(null); });
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') selectCountry(null);
+  // Space toggles play when the slider is showing (and you're not typing).
+  if (e.key === ' ' && timeRange() && !(e.target instanceof HTMLInputElement && e.target.type === 'text')) {
+    e.preventDefault();
+    togglePlay();
+  }
+});
 
 // ---------- Boot ----------
 async function boot() {
@@ -207,9 +293,14 @@ async function boot() {
   ]);
   engine.setCountries(geo.features, places.places);
 
-  const fromUrl = readHash();
+  // Only offer layers whose data has been built.
+  const manifest = await fetch(dataUrl('layers/manifest.json'))
+    .then((r) => (r.ok ? (r.json() as Promise<{ layers: Record<string, { countries?: number }> }>) : null))
+    .catch(() => null);
+  if (manifest) setAvailableLayers(Object.entries(manifest.layers).filter(([, m]) => m.countries).map(([id]) => id));
+
   state.savedViews = await viewStore.list();
-  applyView({ layers: fromUrl.layers ?? DEFAULT_LAYERS, country: fromUrl.country ?? null, pov: fromUrl.pov });
+  applyView({ layers: fromUrl.layers ?? DEFAULT_LAYERS, country: fromUrl.country ?? null, pov: fromUrl.pov, year: fromUrl.year ?? null });
 
   document.getElementById('boot')?.classList.add('done');
   setTimeout(() => document.getElementById('boot')?.remove(), 900);

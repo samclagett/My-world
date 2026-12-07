@@ -18,3 +18,18 @@ export function formatMoney(v: number): string {
 export function formatPercent(v: number): string {
   return `${v > 0 ? '+' : ''}${plain.format(v)}%`;
 }
+
+/** "+1.2" / "−0.4": for changes relative to a baseline. */
+export function formatSigned(v: number): string {
+  if (!Number.isFinite(v)) return '–';
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
+}
+
+/** Two decimal places, for 0–1 indexes. */
+export function formatIndex(v: number): string {
+  return Number.isFinite(v) ? v.toFixed(2) : '–';
+}
+
+export function formatWhole(v: number): string {
+  return Number.isFinite(v) ? whole.format(v) : '–';
+}
