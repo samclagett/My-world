@@ -7,7 +7,8 @@ export default defineLayer({
   name: 'Population density',
   shortName: 'Population density',
   category: 'demographics',
-  description: 'How many people live in each square kilometre of land, on average across the whole country.',
+  description:
+    'How many people live in each square kilometre of land, on average across the whole country. The UN estimates the most recent years from the latest censuses and surveys.',
   source: { name: 'UN World Population Prospects, via Our World in Data', url: 'https://ourworldindata.org/grapher/population-density' },
   dataFile: 'layers/population-density.json',
   updateFrequency: 'yearly',

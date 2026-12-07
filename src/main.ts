@@ -1,6 +1,6 @@
 import './styles.css';
 import { geoContains } from 'd3-geo';
-import { GlobeEngine, type CountryFeature } from './globe/engine';
+import { GlobeEngine, type CountryFeature, type Place } from './globe/engine';
 import { getQualitySetting, guessQuality, setQualitySetting, watchFrameRate, type Quality, type QualitySetting } from './globe/performance';
 import { LAYERS, LAYERS_BY_ID } from './layers/registry';
 import { dataUrl, loadLayer } from './layers/data';
@@ -58,7 +58,7 @@ function onViewChange(pov: { lat: number; lng: number; altitude: number }) {
   // Zoom ladder, step 1: zoomed in close → the sidebar shows the country in the middle of the screen.
   let focus: string | null = null;
   if (pov.altitude < 1.15) {
-    const hit = engine.allCountries().find((f) => geoContains(f, [pov.lng, pov.lat]));
+    const hit = engine.allShapes().find((f) => geoContains(f, [pov.lng, pov.lat]));
     focus = hit?.properties.iso ?? null;
   }
   if (focus !== state.focus) {
@@ -99,7 +99,8 @@ function selectCountry(iso: string | null) {
   state.selected = iso;
   state.focus = null;
   engine.select(iso);
-  if (iso && isPhone()) { state.menuOpen = false; sidebar.classList.add('expanded'); }
+  if (iso && isPhone()) state.menuOpen = false;
+  if (!iso) sidebar.classList.remove('expanded');
   renderAll();
   writeHash(currentView());
 }
@@ -117,7 +118,7 @@ function applyView(v: Partial<ViewState>) {
   if (v.pov) engine.flyTo(v.pov.lat, v.pov.lng, v.pov.altitude, 1200);
   else if (state.selected) {
     const c = engine.country(state.selected)!;
-    engine.flyTo(c.properties.lat, c.properties.lng);
+    engine.flyTo(c.lat, c.lng);
   }
   renderAll();
 }
@@ -168,7 +169,7 @@ function renderSide() {
     inactive: LAYERS.filter((l) => !state.active.includes(l.id)),
     country: iso ? engine.country(iso) ?? null : null,
     mode: state.selected ? 'selected' : state.focus ? 'focus' : 'world',
-    countryName: (i) => engine.country(i)?.properties.name ?? i,
+    countryName: (i) => engine.country(i)?.name ?? i,
     onSelect: (i) => selectCountry(i),
     onClose: () => selectCountry(null),
     onAddLayer: (id) => toggleLayer(id),
@@ -194,15 +195,17 @@ topbar.querySelector('.layers-btn')!.addEventListener('click', () => { state.men
 topbar.querySelector('.home-btn')!.addEventListener('click', () => {
   selectCountry(null);
   const pov = engine.pointOfView();
-  engine.flyTo(pov.lat * 0.3, pov.lng, 2.4, 1200);
+  engine.flyTo(pov.lat * 0.3, pov.lng, isPhone() ? 3.3 : 2.4, 1200);
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') selectCountry(null); });
 
 // ---------- Boot ----------
 async function boot() {
-  const res = await fetch(dataUrl('geo/countries.json'));
-  const geo = (await res.json()) as { features: CountryFeature[] };
-  engine.setCountries(geo.features);
+  const [geo, places] = await Promise.all([
+    fetch(dataUrl('geo/countries.json')).then((r) => r.json() as Promise<{ features: CountryFeature[] }>),
+    fetch(dataUrl('geo/places.json')).then((r) => r.json() as Promise<{ places: Record<string, Omit<Place, 'iso'>> }>),
+  ]);
+  engine.setCountries(geo.features, places.places);
 
   const fromUrl = readHash();
   state.savedViews = await viewStore.list();

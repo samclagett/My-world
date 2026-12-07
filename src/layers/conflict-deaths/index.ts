@@ -19,7 +19,7 @@ export default defineLayer({
   scale: {
     type: 'sqrt',
     domain: [0, 30000],
-    palette: interpolateRgbBasis(['#ff9b6b', '#ff4d4d', '#ff1f5a', '#ff2fa0']),
+    palette: interpolateRgbBasis(['#ffd0a8', '#ff7a6b', '#ff3d6e', '#ff2fb4']),
   },
   higherIsBetter: false,
   minValue: 25,

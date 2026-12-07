@@ -2,7 +2,7 @@
 // numbers when you tap it (or zoom in on it).
 import type { LoadedLayer } from '../layers/types';
 import type { LayerDefinition } from '../layers/types';
-import type { CountryFeature } from '../globe/engine';
+import type { Place } from '../globe/engine';
 import { formatPercent } from '../layers/format';
 import { sparkline } from './sparkline';
 import { esc } from './dom';
@@ -10,7 +10,7 @@ import { esc } from './dom';
 export interface SidebarProps {
   layers: LoadedLayer[]; // bottom first, top last
   inactive: LayerDefinition[];
-  country: CountryFeature | null;
+  country: Place | null;
   /** 'selected' = tapped; 'focus' = zoomed in on it */
   mode: 'selected' | 'focus' | 'world';
   countryName: (iso: string) => string;
@@ -35,7 +35,7 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
         ${top.length ? top.map((l) => worldCard(l, p)).join('') : `<div class="empty"><p>No layers on.</p><button class="btn open-menu">Choose layers</button></div>`}
       </div>`;
   } else {
-    const c = p.country.properties;
+    const c = p.country;
     host.innerHTML = `
       <header class="panel-head">
         <div><p class="eyebrow">${p.mode === 'focus' ? 'In view' : esc(c.region || c.continent)}</p><h2>${esc(c.name)}</h2></div>
@@ -105,5 +105,7 @@ function trendText(series: [number, number][], higherIsBetter?: boolean): string
   const good = higherIsBetter === undefined ? null : pct > 0 === higherIsBetter;
   const cls = Math.abs(pct) < 2 || good === null ? 'flat' : good ? 'good' : 'bad';
   const arrow = Math.abs(pct) < 2 ? '→' : pct > 0 ? '↑' : '↓';
-  return `<span class="tr ${cls}">${arrow} ${esc(formatPercent(pct))}<small>since ${from[0]}</small></span>`;
+  // Big jumps read better as "12× higher" than "+1,100%".
+  const label = pct >= 300 ? `${(last[1] / from[1]).toFixed(last[1] / from[1] >= 10 ? 0 : 1)}× higher` : formatPercent(pct);
+  return `<span class="tr ${cls}">${arrow} ${esc(label)}<small>since ${from[0]}</small></span>`;
 }
