@@ -1,5 +1,5 @@
 // Source adapters. Each returns { rows: [{iso, year, value}], meta: {...} }.
-import { fetchText, fetchJson, parseCsv } from './util.mjs';
+import { fetchText, fetchJson, parseCsv, readJson } from './util.mjs';
 
 /**
  * Our World in Data "grapher" charts.
@@ -357,18 +357,23 @@ export async function imfTradeFlows({ fromYear = 2000 } = {}) {
 }
 
 /**
- * UN Comtrade (no key, public preview API: one year per request, at most 500 rows, roughly one request per 2 seconds).
- * Imports by commodity (2-digit HS chapter) as reported by each importing country, which captures trade from
- * exporters that don't report themselves. Shared by all the commodity layers, so it's downloaded once per run.
+ * UN Comtrade (no key, public preview API: one year per request, at most 500 rows, roughly one request per
+ * 2 seconds and about 100 requests an hour). Imports by commodity (2-digit HS chapter) as reported by each
+ * importing country, which captures trade from exporters that don't report themselves. Shared by all the
+ * commodity layers, so it's downloaded once per run. Because of the hourly limit, the biggest importers are
+ * asked first (ranked by the IMF goods trade data), so the few that don't fit are the smallest.
  */
 const COMTRADE = 'https://comtradeapi.un.org';
 let comtradeCache = null;
+
+class QuotaError extends Error {}
 
 async function comtradeGet(url) {
   for (let i = 0; i < 8; i++) {
     const res = await fetch(url, { headers: { 'user-agent': 'my-world-data-pipeline' }, signal: AbortSignal.timeout(90_000) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
     if (res.ok) return res.json();
     const body = await res.text();
+    if (res.status === 403 && /quota/i.test(body)) throw new QuotaError(body.slice(0, 200));
     if (res.status !== 429 && res.status < 500 && res.status !== 0) throw new Error(`Comtrade HTTP ${res.status} for ${url}: ${body.slice(0, 200)}`);
     await sleep(2500 * (i + 1));
   }
@@ -412,25 +417,48 @@ async function comtradeYear() {
 
 export const COMTRADE_CHAPTERS = ['10', '12', '26', '27'];
 
+/** Each country's goods imports in the latest year, from the IMF trade flows file (if built), to rank importers. */
+async function importsByCountry() {
+  const file = await readJson('layers/trade-flows.json');
+  const out = new Map();
+  const f = file?.flows;
+  const packed = f?.years?.[String(Math.max(...Object.keys(f?.years ?? { 0: 0 }).map(Number)))] ?? [];
+  for (let i = 0; i + 2 < packed.length; i += 3) out.set(f.codes[packed[i + 1]], (out.get(f.codes[packed[i + 1]]) ?? 0) + packed[i + 2]);
+  return out;
+}
+
+const COMTRADE_BUDGET = 95; // requests per run, under the hourly limit
+
 async function comtradeAll() {
   const codes = await comtradeCodes();
   const { year, reporters } = await comtradeYear();
+  const imports = await importsByCountry();
+  // Real countries only (not the EU as a whole), biggest importers first.
+  const list = [...new Map(reporters.filter((r) => codes.has(r.reporterCode)).map((r) => [r.reporterCode, codes.get(r.reporterCode)])).entries()]
+    .sort((a, b) => (imports.get(b[1]) ?? 0) - (imports.get(a[1]) ?? 0));
   const byChapter = new Map(COMTRADE_CHAPTERS.map((c) => [c, []]));
-  const seen = new Set();
+  const url = (reporter, chapters) => `${COMTRADE}/public/v1/preview/C/A/HS?reporterCode=${reporter}&period=${year}&cmdCode=${chapters.join(',')}&flowCode=M&includeDesc=false`;
+  let calls = 0;
   let done = 0;
-  for (const r of reporters) {
-    const reporter = r.reporterCode;
-    if (seen.has(reporter)) continue;
-    seen.add(reporter);
-    const to = r.reporterISO ?? codes.get(reporter);
-    if (!to) continue;
-    await sleep(2100);
+  const skipped = [];
+  for (const [reporter, to] of list) {
+    if (calls >= COMTRADE_BUDGET) { skipped.push(to); continue; }
     let rows;
     try {
-      const json = await comtradeGet(`${COMTRADE}/public/v1/preview/C/A/HS?reporterCode=${reporter}&period=${year}&cmdCode=${COMTRADE_CHAPTERS.join(',')}&flowCode=M&includeDesc=false`);
-      rows = json.data ?? [];
-      if (rows.length >= 500) console.warn(`  ${to}: hit the 500-row limit, some small flows are missing`);
+      await sleep(2100);
+      calls++;
+      rows = (await comtradeGet(url(reporter, COMTRADE_CHAPTERS))).data ?? [];
+      // Too many rows for one request: ask for each chapter separately.
+      if (rows.length >= 500) {
+        rows = [];
+        for (const ch of COMTRADE_CHAPTERS) {
+          await sleep(2100);
+          calls++;
+          rows.push(...((await comtradeGet(url(reporter, [ch]))).data ?? []));
+        }
+      }
     } catch (err) {
+      if (err instanceof QuotaError) { console.warn(`  Comtrade hourly limit reached after ${calls} requests`); skipped.push(to); calls = Infinity; continue; }
       console.warn(`  ${to}: ${err.message}`);
       continue;
     }
@@ -443,8 +471,10 @@ async function comtradeAll() {
     }
     if (++done % 25 === 0) console.log(`  …${done} importers`);
   }
+  if (done < 60) throw new Error(`Comtrade: only ${done} importers fetched`);
+  if (skipped.length) console.log(`  skipped (smallest importers, over the request limit): ${skipped.join(' ')}`);
   console.log(`  Comtrade ${year}: ${done} importers, ${[...byChapter].map(([c, f]) => `HS${c} ${f.length}`).join(', ')}`);
-  return { year, byChapter };
+  return { year, byChapter, importers: done };
 }
 
 /** One HS chapter's flows, e.g. comtradeFlows('27') for fuels. */
@@ -453,6 +483,6 @@ export async function comtradeFlows(chapter) {
     comtradeCache = comtradeAll();
     comtradeCache.catch(() => { comtradeCache = null; });
   }
-  const { year, byChapter } = await comtradeCache;
-  return { flows: byChapter.get(chapter) ?? [], meta: { published: null, citation: `UN Comtrade, ${year} imports as reported by importing countries` } };
+  const { year, byChapter, importers } = await comtradeCache;
+  return { flows: byChapter.get(chapter) ?? [], meta: { published: null, citation: `UN Comtrade, ${year} imports as reported by the ${importers} biggest importing countries` } };
 }
