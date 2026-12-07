@@ -20,5 +20,5 @@ export default defineLayer({
   labelTop: 4,
   timeSeries: true,
   yearTolerance: 0,
-  flowText: { out: 'Exports', in: 'Imports', verbOut: 'buyers', verbIn: 'suppliers', valueNoun: 'goods exports in total' },
+  flowText: { out: 'Exports', in: 'Imports', verbOut: 'buyers', verbIn: 'suppliers', valueNoun: 'exported', totalNoun: 'goods traded' },
 });

@@ -18,5 +18,5 @@ export default defineLayer({
   labelTop: 4,
   timeSeries: true,
   yearTolerance: 0,
-  flowText: { out: 'Fled to', in: 'Sheltering people from', verbOut: 'destinations', verbIn: 'origins', valueNoun: 'refugees from here, worldwide' },
+  flowText: { out: 'Fled to', in: 'Sheltering people from', verbOut: 'destinations', verbIn: 'origins', valueNoun: 'fled abroad', totalNoun: 'refugees worldwide' },
 });

@@ -426,21 +426,21 @@ export class GlobeEngine {
         const color = l.color(f.value);
         const dist = greatCircleDeg(a.lat, a.lng, b.lat, b.lng);
         // Higher arcs for longer routes; stacked flow layers fly at slightly different heights.
-        const alt = Math.min(0.55, 0.06 + dist / 320) * (1 + li * 0.18);
+        const alt = Math.min(0.32, 0.04 + dist / 520) * (1 + li * 0.15);
         const text = `${this.places.get(f.from)?.name ?? f.from} → ${this.places.get(f.to)?.name ?? f.to}: ${l.format(f.value)} ${l.def.unit}`;
         const base = { from: f.from, to: f.to, value: f.value, layerId: l.def.id, text, startLat: a.lat, startLng: a.lng, endLat: b.lat, endLng: b.lng, alt };
-        const width = 0.08 + t * (high ? 0.7 : 0.55);
-        // The route: a faint solid arc, fading in towards where the flow arrives (high quality only).
-        if (high) arcs.push({ ...base, color: [withAlpha(color, 0.06), withAlpha(color, 0.32)], stroke: width * 0.6, dash: 1, gap: 0, initGap: 0, time: 0 });
-        // The stream: bright dashes moving from origin to destination. Bigger flows send more, faster.
+        const width = 0.1 + t * (high ? 0.75 : 0.6);
+        // The route: a faint arc, brighter towards where the flow arrives. A thin line on low quality (cheap).
+        arcs.push({ ...base, color: [withAlpha(color, 0.08), withAlpha(color, high ? 0.4 : 0.5)], stroke: high ? width * 0.45 : null, dash: 1, gap: 0, initGap: 0, time: 0 });
+        // The stream: bright pulses moving from origin to destination. Bigger flows send longer, faster pulses.
         arcs.push({
           ...base,
-          color: [withAlpha(color, 0.35), brighten(color, 0.25)],
+          color: [withAlpha(color, 0.5), brighten(color, 0.3)],
           stroke: width,
-          dash: 0.05 + t * 0.07,
-          gap: 0.22 - t * 0.1,
+          dash: 0.12 + t * 0.18,
+          gap: 0.35 - t * 0.12,
           initGap: hash01(f.from + f.to),
-          time: still ? 0 : (900 + dist * 22) * (1.25 - t * 0.5),
+          time: still ? 0 : (1400 + dist * 30) * (1.3 - t * 0.5),
         });
       }
     });

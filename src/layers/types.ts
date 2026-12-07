@@ -56,10 +56,10 @@ export interface LayerDefinition {
   /** Event layers: what the events are, for sentences like "312 earthquakes of magnitude 4.5+ in the past 30 days". */
   events?: { noun: string; nounOne: string; window: string; formatValue?: (v: number) => string };
   /**
-   * Flow layers: words for the sidebar, e.g. { out: 'Exports', in: 'Imports', verbOut: 'sold to', verbIn: 'bought from' }.
-   * `valueNoun` names what the countries' own number is (the `values` in the data file).
+   * Flow layers: words for the sidebar, e.g. { out: 'Exports', in: 'Imports', verbOut: 'buyers', verbIn: 'suppliers' }.
+   * `valueNoun` says what each country's own number is (the `values` in the data file); `totalNoun` follows the world total.
    */
-  flowText?: { out: string; in: string; verbOut: string; verbIn: string; valueNoun: string };
+  flowText?: { out: string; in: string; verbOut: string; verbIn: string; valueNoun: string; totalNoun: string };
   /** Has a year-by-year series (feeds the trends in the sidebar and the time slider). */
   timeSeries?: boolean;
   /**

@@ -17,5 +17,5 @@ export default defineLayer({
   scale: { type: 'log', palette: PALETTES.flowOre },
   format: formatMoney,
   labelTop: 4,
-  flowText: { out: 'Sells', in: 'Buys', verbOut: 'buyers', verbIn: 'suppliers', valueNoun: 'sold abroad in total' },
+  flowText: { out: 'Sells', in: 'Buys', verbOut: 'buyers', verbIn: 'suppliers', valueNoun: 'sold abroad', totalNoun: 'traded worldwide' },
 });

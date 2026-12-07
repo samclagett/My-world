@@ -9,6 +9,10 @@ The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9
   The globe engine (`src/globe/engine.ts`) should not need changes for a new layer.
   Shared colour ramps are in `src/layers/palettes.ts`. Layers with no built data file (per `data/layers/manifest.json`) are hidden.
 - Event layers (`kind: 'events'` in the config, `style: 'events'` in the layer) are points at exact places, refreshed every 6 h by refresh-events.yml.
+- Flow layers (`kind: 'flows'` in the config, `style: 'flows'` in the layer) are animated arcs between countries.
+  Pipeline adapters return `{ flows: [{from, to, year, value}], totals? }`; `buildFlowFile` packs them small.
+  `refreshDays` in the config skips slow sources (UN Comtrade: ~100 requests/hour, no key) while still fresh;
+  `node pipeline/run.mjs --force` or naming the layer re-fetches. The Refresh data workflow takes the same args.
 - Time slider: `src/layers/time.ts` derives a year's view of a layer from its `series` (colour scale stays fixed).
   Set `timeSeries: true`, and `yearTolerance` for survey data measured every few years.
 - Country codes: ISO3 as used by Natural Earth `ADM0_A3` (Kosovo = KOS). Aliases live in `pipeline/lib/util.mjs`.

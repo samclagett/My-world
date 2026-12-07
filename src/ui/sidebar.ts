@@ -173,7 +173,7 @@ function flowsWorldCard(l: LoadedLayer, p: SidebarProps): string {
   const total = l.data.flows?.totals?.[String(year)];
   return `<section class="card">
     <h3>${esc(l.def.shortName)} <span class="muted small">${esc(year)}</span></h3>
-    ${total ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.unit)} in all, between countries</span></p>` : ''}
+    ${total ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.flowText?.totalNoun ?? l.def.unit)}</span></p>` : ''}
     <p class="muted small">${flows.length ? 'Biggest flows:' : 'No flows recorded for this year.'}</p>
     ${flowList(l, flows.slice(0, 6), p, null)}
     <p class="desc">${esc(l.def.description)}</p>
@@ -182,7 +182,7 @@ function flowsWorldCard(l: LoadedLayer, p: SidebarProps): string {
 
 function flowsCountryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
   const flows = l.flows ?? [];
-  const txt = l.def.flowText ?? { out: 'Out', in: 'In', verbOut: 'to', verbIn: 'from', valueNoun: 'Total' };
+  const txt = l.def.flowText ?? { out: 'Out', in: 'In', verbOut: 'to', verbIn: 'from', valueNoun: 'in total', totalNoun: '' };
   const out = flows.filter((f) => f.from === iso);
   const inn = flows.filter((f) => f.to === iso);
   const v = l.data.values[iso];
@@ -191,7 +191,7 @@ function flowsCountryCard(l: LoadedLayer, iso: string, p: SidebarProps): string 
   const body = section(`${txt.out}: biggest ${txt.verbOut}`, out) + section(`${txt.in}: biggest ${txt.verbIn}`, inn);
   return `<section class="card">
     <h3>${esc(l.def.shortName)} <span class="muted small">${esc(l.flowYear ?? l.data.latestYear)}</span></h3>
-    ${v ? `<p class="big" style="--accent:${l.color(v[0])}">${esc(l.format(v[0]))} <span class="unit">${esc(l.def.unit)} · ${esc(txt.valueNoun)}${v[1] !== (l.flowYear ?? v[1]) ? ` (${esc(v[1])})` : ''}</span></p>` : ''}
+    ${v ? `<p class="big" style="--accent:${l.color(v[0])}">${esc(l.format(v[0]))} <span class="unit">${esc(l.def.format ? '' : l.def.unit + ' ')}${esc(txt.valueNoun)}${v[1] !== (l.flowYear ?? v[1]) ? ` (${esc(v[1])})` : ''}</span></p>` : ''}
     ${body || '<p class="muted">No recorded flows for this country.</p>'}
   </section>`;
 }
