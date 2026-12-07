@@ -7,8 +7,8 @@ export default defineLayer({
   shortName: 'Refugees hosted',
   category: 'refugees-migration',
   description:
-    'Number of refugees living in each country at the end of the year, having fled war or persecution elsewhere. Includes people under UNHCR\'s mandate (and Palestinian refugees under UNRWA).',
-  source: { name: 'UN Refugee Agency (UNHCR), via World Bank', url: 'https://data.worldbank.org/indicator/SM.POP.REFG' },
+    'Number of refugees living in each country at the end of the year, having fled war or persecution elsewhere. Counts refugees under UNHCR\'s mandate (Palestinian refugees under UNRWA are counted separately and not included).',
+  source: { name: 'UN Refugee Agency (UNHCR) Refugee Data Finder', url: 'https://www.unhcr.org/refugee-statistics/' },
   dataFile: 'layers/refugees-hosted.json',
   updateFrequency: 'yearly',
   unit: 'refugees',

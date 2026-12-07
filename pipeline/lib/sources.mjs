@@ -99,3 +99,40 @@ export async function worldBank(indicator, { fromYear = 1990 } = {}) {
   } while (page <= pages);
   return { rows, meta: { published: lastUpdated, citation: 'World Bank, World Development Indicators' } };
 }
+
+/**
+ * UNHCR Refugee Data Finder API (no key needed). https://api.unhcr.org/docs/refugee-statistics.html
+ * side 'asylum' = refugees living in each country; side 'origin' = refugees who fled each country.
+ * Counts refugees under UNHCR's mandate. Licence: CC BY 4.0.
+ */
+export async function unhcrRefugees(side, { fromYear = 1990, column = 'refugees' } = {}) {
+  const toYear = new Date().getUTCFullYear();
+  const all = side === 'asylum' ? 'coa_all=true&coaAll=true' : 'coo_all=true&cooAll=true';
+  const isoKey = side === 'asylum' ? 'coa_iso' : 'coo_iso';
+  const base = `https://api.unhcr.org/population/v1/population/?limit=1000&yearFrom=${fromYear}&yearTo=${toYear}&${all}`;
+  const totals = new Map(); // "ISO|year" → count (summed, in case the API splits a country over several rows)
+  let page = 1;
+  let maxPages = 1;
+  do {
+    const json = await fetchJson(`${base}&page=${page}`);
+    const items = json.items ?? json.data ?? [];
+    if (page === 1) {
+      if (!items.length) throw new Error(`UNHCR ${side}: no items in response ${JSON.stringify(json).slice(0, 200)}`);
+      console.log(`  fields: ${Object.keys(items[0]).join(', ')}`);
+      if (!(isoKey in items[0]) || !(column in items[0])) throw new Error(`UNHCR ${side}: missing ${isoKey} or ${column}`);
+    }
+    maxPages = Number(json.maxPages ?? json.max_pages ?? 1);
+    for (const it of items) {
+      const v = Number(String(it[column]).replace(/,/g, ''));
+      if (!Number.isFinite(v) || !it[isoKey] || it[isoKey] === '-') continue;
+      const key = `${it[isoKey]}|${it.year}`;
+      totals.set(key, (totals.get(key) ?? 0) + v);
+    }
+    page++;
+  } while (page <= maxPages && page < 200);
+  const rows = [...totals].map(([k, value]) => {
+    const [iso, year] = k.split('|');
+    return { iso, year: Number(year), value };
+  });
+  return { rows, meta: { published: null, citation: 'UNHCR Refugee Data Finder' } };
+}

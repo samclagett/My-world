@@ -1,6 +1,6 @@
 // One entry per data layer. To add a layer's data: add an entry here and a matching folder in src/layers.
 // Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990).
-import { owidGrapher, owidCo2, owidGithub, worldBank } from './lib/sources.mjs';
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -144,14 +144,18 @@ export default [
   {
     id: 'refugees-hosted',
     unit: 'refugees',
-    source: { name: 'UN Refugee Agency (UNHCR), via World Bank', url: 'https://data.worldbank.org/indicator/SM.POP.REFG', licence: 'CC BY 4.0' },
-    fetch: () => worldBank('SM.POP.REFG'),
+    source: { name: 'UN Refugee Agency (UNHCR) Refugee Data Finder', url: 'https://www.unhcr.org/refugee-statistics/', licence: 'CC BY 4.0' },
+    fetch: () => unhcrRefugees('asylum'),
+    // UNHCR publishes each year's figures mid-way through the next year.
+    maxYear: lastFullYear,
   },
   {
     id: 'refugees-origin',
     unit: 'refugees',
-    source: { name: 'UN Refugee Agency (UNHCR), via World Bank', url: 'https://data.worldbank.org/indicator/SM.POP.REFG.OR', licence: 'CC BY 4.0' },
-    fetch: () => worldBank('SM.POP.REFG.OR'),
+    source: { name: 'UN Refugee Agency (UNHCR) Refugee Data Finder', url: 'https://www.unhcr.org/refugee-statistics/', licence: 'CC BY 4.0' },
+    fetch: () => unhcrRefugees('origin'),
+    // UNHCR publishes each year's figures mid-way through the next year.
+    maxYear: lastFullYear,
   },
   {
     id: 'income-inequality',

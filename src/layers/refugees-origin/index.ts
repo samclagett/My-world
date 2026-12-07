@@ -8,7 +8,7 @@ export default defineLayer({
   category: 'refugees-migration',
   description:
     'Number of people from each country living abroad as refugees at the end of the year.',
-  source: { name: 'UN Refugee Agency (UNHCR), via World Bank', url: 'https://data.worldbank.org/indicator/SM.POP.REFG.OR' },
+  source: { name: 'UN Refugee Agency (UNHCR) Refugee Data Finder', url: 'https://www.unhcr.org/refugee-statistics/' },
   dataFile: 'layers/refugees-origin.json',
   updateFrequency: 'yearly',
   unit: 'refugees',
