@@ -48,7 +48,8 @@ export function loadLayer(def: LayerDefinition): Promise<LoadedLayer> {
         const entries = Object.entries(data.values)
           .map(([iso, [value, year]]) => ({ iso, value, year }))
           .filter((e) => Number.isFinite(e.value));
-        const { t, domain } = buildScale(def, entries.map((e) => e.value));
+        const scaleValues = data.events ? data.events.map((e) => e.value) : entries.map((e) => e.value);
+        const { t, domain } = buildScale(def, scaleValues);
         const ranked = [...entries].sort((a, b) => b.value - a.value);
         const rank = new Map(ranked.map((e, i) => [e.iso, i + 1]));
         return {

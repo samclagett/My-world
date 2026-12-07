@@ -97,7 +97,7 @@ export class GlobeEngine {
       .pointResolution(6) // hexagonal towers
       .pointsMerge(false)
       .pointsTransitionDuration(1100)
-      .onPointClick((d) => this.events.onCountryClick((d as BarDatum).iso));
+      .onPointClick((d) => { const iso = (d as BarDatum).iso; if (iso) this.events.onCountryClick(iso); });
 
     // Pulsing rings.
     g.ringLat('lat').ringLng('lng')
@@ -120,7 +120,7 @@ export class GlobeEngine {
       .labelIncludeDot(true)
       .labelResolution(2)
       .labelsTransitionDuration(600)
-      .onLabelClick((d) => this.events.onCountryClick((d as LabelDatum).iso));
+      .onLabelClick((d) => { const iso = (d as LabelDatum).iso; if (iso) this.events.onCountryClick(iso); });
 
     g.onGlobeClick(() => this.events.onBackgroundClick());
     g.onZoom((pov) => {
@@ -352,8 +352,28 @@ export class GlobeEngine {
         hotspots.push({ kind: 'bar', iso: r.iso, lat: c.lat, lng: c.lng, alt: ground + 0.01 + t * 0.05, color: brighten(color, 0.35), radius: 0.3 + t * 0.55, layerId: l.def.id });
       }
     }
+    // Live events at their exact spot: a glowing dot for each, pulsing rings on the strongest few.
+    const eventLayers = this.layers.filter((l) => this.styles.get(l.def.id) === 'events' && l.data.events);
+    const eventDots: BarDatum[] = [];
+    const now = Date.now();
+    for (const l of eventLayers) {
+      const list = l.data.events!.slice(0, this.quality === 'high' ? 400 : 120);
+      const ringCount = this.quality === 'high' ? 50 : 15;
+      list.forEach((e, i) => {
+        const t = l.t(e.value);
+        // Fresh events are bright; a month old, they've faded to about half.
+        const ageDays = e.time ? Math.max(0, (now - Date.parse(e.time)) / 86_400_000) : 0;
+        const fade = Math.max(0.45, 1 - ageDays / 50);
+        const color = withAlpha(l.color(e.value), fade);
+        eventDots.push({ kind: 'bar', iso: e.iso ?? '', lat: e.lat, lng: e.lng, alt: 0.008 + t * 0.07, color, radius: 0.18 + t * 0.42, layerId: l.def.id });
+        if (i < ringCount) {
+          rings.push({ iso: e.iso ?? '', lat: e.lat, lng: e.lng, alt: 0.009, maxR: 1 + t * 6, color: l.color(e.value), period: 1900 - t * 900 + (i % 5) * 90, speed: 1 + t * 2.2 });
+        }
+      });
+    }
+
     this.globe.ringsData(rings);
-    if (hotspots.length) this.globe.pointsData([...bars, ...hotspots]);
+    if (hotspots.length || eventDots.length) this.globe.pointsData([...bars, ...hotspots, ...eventDots]);
     this.renderLabels();
   }
 
@@ -361,7 +381,14 @@ export class GlobeEngine {
     const labels: LabelDatum[] = [];
     const top = this.layers[this.layers.length - 1];
     const seen = new Set<string>();
-    if (top) {
+    if (top && top.data.events && this.styles.get(top.def.id) === 'events') {
+      // Event layers label their strongest events where they happened.
+      const n = Math.min(top.def.labelTop ?? 0, this.quality === 'high' ? 4 : 2);
+      for (const e of top.data.events.slice(0, n)) {
+        labels.push({ iso: e.iso ?? '', lat: e.lat, lng: e.lng, text: top.def.events?.formatValue ? `${top.def.events.formatValue(e.value)} ${shortPlace(e.title)}` : shortPlace(e.title), size: 1.3, color: THEME.label, alt: 0.03 });
+        if (e.iso) seen.add(e.iso);
+      }
+    } else if (top) {
       const n = Math.min(top.def.labelTop ?? 0, this.quality === 'high' ? 5 : 3);
       for (const r of top.ranked.slice(0, n)) {
         const c = this.places.get(r.iso);
@@ -391,6 +418,13 @@ export class GlobeEngine {
     const shape = this.shapes.get(c.iso);
     return shape && owner && this.styles.get(owner.def.id) === 'extruded' ? this.polygonAlt(shape) : 0;
   }
+}
+
+/** "M6.1 · 23 km SSE of Hualien City, Taiwan" → "Taiwan"; other titles are kept, cut to fit. */
+function shortPlace(title: string): string {
+  const place = title.includes(' · ') ? title.split(' · ').pop()! : title;
+  const tail = place.includes(', ') ? place.split(', ').pop()! : place.replace(/^\d+ km [NSEW]+ of /, '');
+  return tail.length > 28 ? tail.slice(0, 27) + '…' : tail;
 }
 
 function offsetAround(i: number, n: number, r: number): [number, number] {

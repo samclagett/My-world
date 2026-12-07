@@ -14,8 +14,9 @@ on:
 permissions:
   contents: write
 
+# Shared with refresh-events.yml, so the two never push at the same moment.
 concurrency:
-  group: refresh-data-${{ github.ref }}
+  group: data-commit-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -42,6 +43,7 @@ jobs:
             echo "No data changes."
           else
             git commit -m "Refresh data ($(date -u +%Y-%m-%d))"
+            git pull --rebase --autostash
             git push
           fi
       - name: Report failed sources

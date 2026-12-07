@@ -238,6 +238,7 @@ function renderSide() {
     onClose: () => selectCountry(null),
     onAddLayer: (id) => toggleLayer(id),
     onOpenMenu: () => { state.menuOpen = true; renderMenu(); },
+    onFlyTo: (lat, lng) => engine.flyTo(lat, lng, 1.2),
   });
 }
 

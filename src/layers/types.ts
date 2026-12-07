@@ -9,11 +9,13 @@ import type { CategoryId } from './categories';
  * - extruded:   colours each country and raises it like a tower
  * - bars:       a glowing hexagonal tower at each country's centre
  * - rings:      pulsing rings and a glowing hotspot at each country's centre
+ * - events:     live events at their exact location (earthquakes, cyclones...): a glowing dot each,
+ *               with pulsing rings on the strongest. Older events fade. Needs an events data file.
  *
  * Only one layer at a time can colour the countries. When two country-colour layers are stacked,
  * the most recently added one keeps the colours and the other switches to bars automatically.
  */
-export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings';
+export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings' | 'events';
 
 export type ScaleType = 'linear' | 'sqrt' | 'log';
 
@@ -49,6 +51,8 @@ export interface LayerDefinition {
   labelTop?: number;
   /** Show a world total in the sidebar (only for counts that add up, like deaths). */
   showTotal?: boolean;
+  /** Event layers: what the events are, for sentences like "312 earthquakes of magnitude 4.5+ in the past 30 days". */
+  events?: { noun: string; nounOne: string; window: string; formatValue?: (v: number) => string };
   /** Has a year-by-year series (feeds the trends in the sidebar and the time slider). */
   timeSeries?: boolean;
   /**
@@ -73,6 +77,24 @@ export interface LayerFile {
   values: Record<string, [number, number]>;
   /** ISO3 → [[year, value], ...] */
   series: Record<string, [number, number][]>;
+  /** Event layers only: every event, strongest first. */
+  events?: EventPoint[];
+}
+
+export interface EventPoint {
+  id: string;
+  lat: number;
+  lng: number;
+  /** Magnitude, alert level... whatever the layer's scale measures. */
+  value: number;
+  /** ISO date-time of the event (or its latest update). */
+  time: string | null;
+  title: string;
+  kind: string;
+  detail?: string | null;
+  url?: string | null;
+  /** Country it happened in, if on land in a country big enough for our map. */
+  iso: string | null;
 }
 
 /** A layer with its data loaded and its scale worked out. Built by data.ts. */

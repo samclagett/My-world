@@ -136,3 +136,75 @@ export async function unhcrRefugees(side, { fromYear = 1990, column = 'refugees'
   });
   return { rows, meta: { published: null, citation: 'UNHCR Refugee Data Finder' } };
 }
+
+// ---------- Live events (points on the map, not one number per country) ----------
+// Each returns { events: [{ id, lat, lng, value, time, title, kind, url, iso }], meta }.
+
+/**
+ * USGS earthquakes, magnitude 4.5 and up, past 30 days. Public domain, no key.
+ * https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php
+ */
+export async function usgsEarthquakes() {
+  const json = await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson');
+  if (!Array.isArray(json.features)) throw new Error('USGS: no features in response');
+  const events = json.features
+    .filter((f) => f.geometry?.type === 'Point' && Number.isFinite(f.properties?.mag))
+    .map((f) => {
+      const [lng, lat, depth] = f.geometry.coordinates;
+      const p = f.properties;
+      return {
+        id: f.id,
+        lat,
+        lng,
+        value: p.mag,
+        time: new Date(p.time).toISOString(),
+        title: p.place ? `M${p.mag.toFixed(1)} · ${p.place}` : `M${p.mag.toFixed(1)} earthquake`,
+        kind: p.tsunami ? 'Earthquake (tsunami alert)' : 'Earthquake',
+        detail: Number.isFinite(depth) ? `${Math.round(depth)} km deep` : null,
+        url: p.url ?? null,
+        iso: null,
+      };
+    });
+  return { events, meta: { published: json.metadata?.generated ? new Date(json.metadata.generated).toISOString() : null, citation: 'U.S. Geological Survey (USGS)' } };
+}
+
+/**
+ * GDACS (Global Disaster Alert and Coordination System, UN and European Commission): current tropical cyclones,
+ * floods, volcanoes, droughts and wildfires, with an alert level for likely humanitarian impact.
+ * Earthquakes are left out because the USGS layer covers them. No key. https://www.gdacs.org
+ */
+const GDACS_KIND = { TC: 'Tropical cyclone', FL: 'Flood', VO: 'Volcano', DR: 'Drought', WF: 'Wildfire', EQ: 'Earthquake', TS: 'Tsunami' };
+const GDACS_LEVEL = { green: 1, orange: 2, red: 3 };
+export async function gdacsEvents() {
+  const json = await fetchJson('https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP?eventlist=TC;FL;VO;DR;WF', {
+    headers: { accept: 'application/json' },
+  });
+  if (!Array.isArray(json.features)) throw new Error(`GDACS: no features in response ${JSON.stringify(json).slice(0, 200)}`);
+  if (json.features[0]) console.log(`  fields: ${Object.keys(json.features[0].properties ?? {}).join(', ')}`);
+  const seen = new Set();
+  const events = [];
+  for (const f of json.features) {
+    const p = f.properties ?? {};
+    if (f.geometry?.type !== 'Point' || p.eventtype === 'EQ') continue;
+    const id = `${p.eventtype}${p.eventid}`;
+    if (seen.has(id)) continue; // the feed lists some events more than once (one per episode)
+    seen.add(id);
+    const [lng, lat] = f.geometry.coordinates;
+    const level = GDACS_LEVEL[String(p.alertlevel ?? '').toLowerCase()] ?? 1;
+    const kind = GDACS_KIND[p.eventtype] ?? p.eventtype;
+    events.push({
+      id,
+      lat,
+      lng,
+      value: level,
+      time: p.todate ? new Date(p.todate).toISOString() : p.fromdate ? new Date(p.fromdate).toISOString() : null,
+      title: p.name || `${kind}${p.country ? ` in ${p.country}` : ''}`,
+      kind,
+      detail: [String(p.alertlevel ?? '').replace(/^./, (c) => c.toUpperCase()) + ' alert', p.severitydata?.severitytext].filter(Boolean).join(' · '),
+      url: p.url?.report ?? null,
+      // GDACS gives countries as ISO3, sometimes several (e.g. "CHN, VNM"); take the first.
+      iso: typeof p.iso3 === 'string' && p.iso3 ? p.iso3.split(/[,; ]+/)[0] : null,
+    });
+  }
+  return { events, meta: { published: null, citation: 'GDACS (UN OCHA and European Commission JRC)' } };
+}
