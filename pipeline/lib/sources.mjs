@@ -159,8 +159,10 @@ export async function usgsEarthquakes() {
         value: p.mag,
         time: new Date(p.time).toISOString(),
         title: p.place ? `M${p.mag.toFixed(1)} · ${p.place}` : `M${p.mag.toFixed(1)} earthquake`,
-        kind: p.tsunami ? 'Earthquake (tsunami alert)' : 'Earthquake',
-        detail: Number.isFinite(depth) ? `${Math.round(depth)} km deep` : null,
+        kind: 'Earthquake',
+        // USGS's "tsunami" flag only marks large quakes at sea, not real warnings, so we leave it out.
+        // PAGER alert = estimated impact on people (green, yellow, orange, red), when USGS has made one.
+        detail: [Number.isFinite(depth) ? `${Math.round(depth)} km deep` : null, p.alert ? `${p.alert} impact alert` : null].filter(Boolean).join(' · ') || null,
         url: p.url ?? null,
         iso: null,
       };
