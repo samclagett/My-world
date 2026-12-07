@@ -175,43 +175,100 @@ export async function usgsEarthquakes() {
  */
 const GDACS_KIND = { TC: 'Tropical cyclone', FL: 'Flood', VO: 'Volcano', DR: 'Drought', WF: 'Wildfire', EQ: 'Earthquake', TS: 'Tsunami' };
 const GDACS_LEVEL = { green: 1, orange: 2, red: 3 };
-export async function gdacsEvents() {
-  // Current events of every type. Two equivalent feeds are tried in turn, in case one is down or changes.
-  let json = null;
-  let lastErr = null;
-  for (const feed of ['EVENTS4APP', 'MAP']) {
-    try {
-      json = await fetchJson(`https://www.gdacs.org/gdacsapi/api/events/geteventlist/${feed}`, { tries: 2, headers: { accept: 'application/json' } });
-      if (Array.isArray(json?.features)) break;
-    } catch (err) { lastErr = err; }
-  }
-  if (!json) throw lastErr ?? new Error('GDACS: no response');
-  if (!Array.isArray(json.features)) throw new Error(`GDACS: no features in response ${JSON.stringify(json).slice(0, 200)}`);
+const GDACS = 'https://www.gdacs.org';
+
+/** GET with a readable error (GDACS explains its 400s in the body). */
+async function getGdacs(url, timeoutMs) {
+  const res = await fetch(url, { headers: { 'user-agent': 'my-world-data-pipeline', accept: 'application/json, application/xml' }, signal: AbortSignal.timeout(timeoutMs) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}: ${text.slice(0, 200)}`);
+  return text;
+}
+
+/** One GDACS event in our shape, from either the JSON API (GeoJSON properties) or the RSS feed. */
+function gdacsEvent({ type, id, lat, lng, alert, name, country, iso3, from, to, url, severity }) {
+  const kind = GDACS_KIND[type] ?? type;
+  const level = GDACS_LEVEL[String(alert ?? '').toLowerCase()] ?? 1;
+  const time = to || from ? new Date(to || from).toISOString() : null;
+  return {
+    id: `${type}${id}`,
+    lat: Number(lat),
+    lng: Number(lng),
+    value: level,
+    time,
+    title: name || `${kind}${country ? ` in ${country}` : ''}`,
+    kind,
+    detail: [alert ? `${String(alert).replace(/^./, (c) => c.toUpperCase())} alert` : null, severity].filter(Boolean).join(' · '),
+    url: url ?? null,
+    // GDACS gives countries as ISO3, sometimes several (e.g. "CHN, VNM"); take the first.
+    iso: typeof iso3 === 'string' && iso3 ? iso3.split(/[,; ]+/)[0] : null,
+  };
+}
+
+function fromGeoJson(json) {
+  if (!Array.isArray(json?.features)) throw new Error(`no features in ${JSON.stringify(json).slice(0, 200)}`);
   if (json.features[0]) console.log(`  fields: ${Object.keys(json.features[0].properties ?? {}).join(', ')}`);
-  const seen = new Set();
-  const events = [];
-  for (const f of json.features) {
-    const p = f.properties ?? {};
-    if (f.geometry?.type !== 'Point' || p.eventtype === 'EQ') continue;
-    const id = `${p.eventtype}${p.eventid}`;
-    if (seen.has(id)) continue; // the feed lists some events more than once (one per episode)
-    seen.add(id);
-    const [lng, lat] = f.geometry.coordinates;
-    const level = GDACS_LEVEL[String(p.alertlevel ?? '').toLowerCase()] ?? 1;
-    const kind = GDACS_KIND[p.eventtype] ?? p.eventtype;
-    events.push({
-      id,
-      lat,
-      lng,
-      value: level,
-      time: p.todate ? new Date(p.todate).toISOString() : p.fromdate ? new Date(p.fromdate).toISOString() : null,
-      title: p.name || `${kind}${p.country ? ` in ${p.country}` : ''}`,
-      kind,
-      detail: [String(p.alertlevel ?? '').replace(/^./, (c) => c.toUpperCase()) + ' alert', p.severitydata?.severitytext].filter(Boolean).join(' · '),
-      url: p.url?.report ?? null,
-      // GDACS gives countries as ISO3, sometimes several (e.g. "CHN, VNM"); take the first.
-      iso: typeof p.iso3 === 'string' && p.iso3 ? p.iso3.split(/[,; ]+/)[0] : null,
+  return json.features
+    .filter((f) => f.geometry?.type === 'Point')
+    .map((f) => {
+      const p = f.properties ?? {};
+      const [lng, lat] = f.geometry.coordinates;
+      return gdacsEvent({ type: p.eventtype, id: p.eventid, lat, lng, alert: p.alertlevel, name: p.name, country: p.country, iso3: p.iso3, from: p.fromdate, to: p.todate, url: p.url?.report, severity: p.severitydata?.severitytext });
     });
+}
+
+function fromRss(xml) {
+  const items = xml.split('<item>').slice(1).map((s) => s.split('</item>')[0]);
+  if (!items.length) throw new Error(`no <item> in RSS: ${xml.slice(0, 200)}`);
+  const tag = (s, name) => {
+    const m = s.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
+    if (!m) return null;
+    return m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '').trim()
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  };
+  return items.map((it) => {
+    let lat = tag(it, 'geo:lat');
+    let lng = tag(it, 'geo:long');
+    if (lat === null) [lat, lng] = (tag(it, 'georss:point') ?? '').split(/\s+/);
+    return gdacsEvent({
+      type: tag(it, 'gdacs:eventtype'), id: tag(it, 'gdacs:eventid'), lat, lng, alert: tag(it, 'gdacs:alertlevel'),
+      name: tag(it, 'gdacs:eventname') || tag(it, 'title'), country: tag(it, 'gdacs:country'), iso3: tag(it, 'gdacs:iso3'),
+      from: tag(it, 'gdacs:fromdate'), to: tag(it, 'gdacs:todate'), url: tag(it, 'link'), severity: tag(it, 'gdacs:severity'),
+    });
+  });
+}
+
+/**
+ * GDACS (Global Disaster Alert and Coordination System, UN OCHA and European Commission JRC): current tropical
+ * cyclones, floods, volcanoes, droughts and wildfires, with an alert level for likely humanitarian impact.
+ * Earthquakes are left out because the USGS layer covers them. No key. https://www.gdacs.org
+ * The JSON API can be slow or picky, so we try three equivalent feeds in turn, ending with the long-standing RSS feed.
+ */
+export async function gdacsEvents() {
+  const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
+  const feeds = [
+    ['RSS feed', `${GDACS}/xml/rss.xml`, (t) => fromRss(t)],
+    ['search API', `${GDACS}/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC;FL;VO;DR;WF&fromDate=${day(30)}&toDate=${day(-1)}&alertlevel=Green;Orange;Red`, (t) => fromGeoJson(JSON.parse(t))],
+    ['app API', `${GDACS}/gdacsapi/api/events/geteventlist/EVENTS4APP`, (t) => fromGeoJson(JSON.parse(t))],
+  ];
+  let all = null;
+  for (const [label, url, parse] of feeds) {
+    try {
+      all = parse(await getGdacs(url, 120_000));
+      console.log(`  using GDACS ${label}: ${all.length} items`);
+      break;
+    } catch (err) {
+      console.warn(`  GDACS ${label} failed: ${err.message}`);
+    }
   }
+  if (!all) throw new Error('GDACS: every feed failed');
+  // Only current events: not earthquakes (USGS covers those) and updated in the past 10 days.
+  const cutoff = Date.now() - 10 * 86_400_000;
+  const seen = new Set();
+  const events = all.filter((e) => {
+    if (!e.kind || e.kind === 'Earthquake' || seen.has(e.id)) return false;
+    seen.add(e.id);
+    return !e.time || Date.parse(e.time) >= cutoff;
+  });
   return { events, meta: { published: null, citation: 'GDACS (UN OCHA and European Commission JRC)' } };
 }
