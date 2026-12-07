@@ -1,0 +1,411 @@
+// The globe engine. It knows how to draw "channels" (country colours, towers, rings, labels) and
+// merges whatever the active layers ask for. It never needs to change when a new layer is added.
+import Globe, { type GlobeInstance } from 'globe.gl';
+import { Color, MeshPhongMaterial, Vector2 } from 'three';
+import { rgb } from 'd3-color';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import type { Feature, Geometry } from 'geojson';
+import type { LoadedLayer, RenderStyle } from '../layers/types';
+import { THEME } from './theme';
+import { prefersReducedMotion, type Quality } from './performance';
+
+/** A country or territory: name and centre point. Every place has one; only larger ones also have a shape. */
+export interface Place { iso: string; name: string; continent: string; region: string; lat: number; lng: number }
+export type CountryFeature = Feature<Geometry, Place>;
+
+export interface EngineEvents {
+  onCountryClick: (iso: string) => void;
+  onBackgroundClick: () => void;
+  onViewChange: (pov: { lat: number; lng: number; altitude: number }) => void;
+}
+
+interface BarDatum { kind: 'bar'; iso: string; lat: number; lng: number; alt: number; color: string; radius: number; layerId: string }
+interface RingDatum { iso: string; lat: number; lng: number; alt: number; maxR: number; color: string; period: number; speed: number }
+interface LabelDatum { iso: string; lat: number; lng: number; text: string; size: number; color: string; alt: number }
+
+/** Which style each layer actually gets, after resolving clashes (only one layer can colour countries). */
+export function resolveStyles(layers: LoadedLayer[]): Map<string, RenderStyle> {
+  const out = new Map<string, RenderStyle>();
+  let polygonOwner: string | null = null;
+  // The last layer in the list is the most recently added, so it wins the country colours.
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const l = layers[i];
+    const s = l.def.style;
+    if (s === 'choropleth' || s === 'extruded') {
+      if (!polygonOwner) { polygonOwner = l.def.id; out.set(l.def.id, s); }
+      else out.set(l.def.id, 'bars');
+    } else out.set(l.def.id, s);
+  }
+  return out;
+}
+
+const DEG = Math.PI / 180;
+
+export class GlobeEngine {
+  readonly globe: GlobeInstance;
+  private countries: CountryFeature[] = [];
+  private shapes = new Map<string, CountryFeature>();
+  private places = new Map<string, Place>();
+  private layers: LoadedLayer[] = [];
+  private styles = new Map<string, RenderStyle>();
+  private selected: string | null = null;
+  private hovered: string | null = null;
+  private quality: Quality = 'high';
+  private bloom: UnrealBloomPass | null = null;
+  private idleTimer = 0;
+  private events: EngineEvents;
+
+  constructor(el: HTMLElement, events: EngineEvents, quality: Quality) {
+    this.events = events;
+    this.quality = quality;
+    this.globe = new Globe(el, {
+      rendererConfig: { antialias: quality === 'high', alpha: false, powerPreference: 'high-performance' },
+      animateIn: true,
+    });
+    const g = this.globe;
+
+    g.backgroundColor(THEME.background)
+      .showAtmosphere(true)
+      .atmosphereColor(THEME.atmosphere)
+      .atmosphereAltitude(0.22)
+      .showGraticules(false)
+      .globeMaterial(
+        new MeshPhongMaterial({
+          color: new Color(THEME.globe),
+          emissive: new Color(THEME.globeEmissive),
+          emissiveIntensity: 0.9,
+          shininess: 12,
+          transparent: false,
+        }),
+      );
+
+    // Countries: the click targets, and the canvas for choropleth/extruded layers.
+    g.polygonGeoJsonGeometry('geometry')
+      .polygonCapColor((d) => this.capColor(d as CountryFeature))
+      .polygonSideColor((d) => this.sideColor(d as CountryFeature))
+      .polygonStrokeColor((d) => ((d as CountryFeature).properties.iso === this.selected ? THEME.countryStrokeSelected : THEME.countryStroke))
+      .polygonAltitude((d) => this.polygonAlt(d as CountryFeature))
+      .polygonsTransitionDuration(900)
+      .onPolygonClick((d) => this.events.onCountryClick((d as CountryFeature).properties.iso))
+      .onPolygonHover((d) => this.setHover(d ? (d as CountryFeature).properties.iso : null));
+
+    // Towers ("bars").
+    g.pointLat('lat').pointLng('lng')
+      .pointAltitude('alt')
+      .pointColor('color')
+      .pointRadius('radius')
+      .pointResolution(6) // hexagonal towers
+      .pointsMerge(false)
+      .pointsTransitionDuration(1100)
+      .onPointClick((d) => this.events.onCountryClick((d as BarDatum).iso));
+
+    // Pulsing rings.
+    g.ringLat('lat').ringLng('lng')
+      .ringColor((d: object) => {
+        const c = (d as RingDatum).color;
+        return (t: number) => withAlpha(c, Math.max(0, 1 - t) ** 1.4);
+      })
+      .ringMaxRadius('maxR')
+      .ringPropagationSpeed('speed')
+      .ringRepeatPeriod('period')
+      .ringAltitude('alt');
+
+    // Floating labels.
+    g.labelLat('lat').labelLng('lng')
+      .labelText('text')
+      .labelSize('size')
+      .labelColor('color')
+      .labelAltitude('alt')
+      .labelDotRadius(0.25)
+      .labelIncludeDot(true)
+      .labelResolution(2)
+      .labelsTransitionDuration(600)
+      .onLabelClick((d) => this.events.onCountryClick((d as LabelDatum).iso));
+
+    g.onGlobeClick(() => this.events.onBackgroundClick());
+    g.onZoom((pov) => {
+      this.events.onViewChange(pov);
+      this.bumpIdle();
+    });
+
+    // Slow idle spin that pauses while the user interacts.
+    const controls = g.controls();
+    controls.autoRotateSpeed = 0.35;
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 120;
+    controls.maxDistance = 700;
+    controls.addEventListener('start', () => this.bumpIdle(8000));
+    this.bumpIdle(1500);
+
+    g.pointOfView({ lat: 12, lng: 30, altitude: innerWidth <= 720 ? 3.3 : 2.4 });
+    this.applyQuality(quality);
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  setCountries(features: CountryFeature[], places: Record<string, Omit<Place, 'iso'>>) {
+    this.countries = features;
+    this.shapes = new Map(features.map((f) => [f.properties.iso, f]));
+    this.places = new Map(Object.entries(places).map(([iso, p]) => [iso, { iso, ...p }]));
+    for (const f of features) this.places.set(f.properties.iso, f.properties);
+    this.globe.polygonsData(features);
+    this.applyQuality(this.quality);
+  }
+
+  country(iso: string): Place | undefined { return this.places.get(iso); }
+  /** Country shapes (for hit-testing). */
+  allShapes() { return this.countries; }
+
+  /** Quality switch: bloom, dotted land and pixel ratio. */
+  applyQuality(q: Quality) {
+    this.quality = q;
+    const g = this.globe;
+    const renderer = g.renderer();
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q === 'high' ? 2 : 1.25));
+
+    const composer = g.postProcessingComposer();
+    if (q === 'high' && !this.bloom) {
+      this.bloom = new UnrealBloomPass(new Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.5);
+      composer.addPass(this.bloom);
+    } else if (q === 'low' && this.bloom) {
+      composer.removePass(this.bloom);
+      this.bloom.dispose();
+      this.bloom = null;
+    }
+
+    // Dotted land: lovely, but thousands of little meshes. High quality only.
+    g.hexPolygonsData(q === 'high' ? this.countries : [])
+      .hexPolygonResolution(3)
+      .hexPolygonMargin(0.42)
+      .hexPolygonUseDots(true)
+      .hexPolygonAltitude(0.003)
+      .hexPolygonColor(() => THEME.landDots);
+
+    g.polygonCapCurvatureResolution(q === 'high' ? 3 : 6);
+    this.render();
+  }
+
+  getQuality() { return this.quality; }
+
+  /** Replace the active layers (bottom first, top last) and redraw every channel. */
+  setLayers(layers: LoadedLayer[]) {
+    this.layers = layers;
+    this.styles = resolveStyles(layers);
+    this.render();
+  }
+
+  styleOf(layerId: string): RenderStyle | undefined { return this.styles.get(layerId); }
+
+  select(iso: string | null, fly = true) {
+    this.selected = iso;
+    this.refreshPolygons();
+    this.renderLabels();
+    if (iso && fly) {
+      const c = this.places.get(iso);
+      if (c) this.flyTo(c.lat, c.lng);
+    }
+  }
+
+  flyTo(lat: number, lng: number, altitude?: number, ms = 1400) {
+    const current = this.globe.pointOfView();
+    const alt = altitude ?? Math.min(current.altitude, 1.6);
+    this.globe.pointOfView({ lat, lng, altitude: Math.max(alt, 0.9) }, prefersReducedMotion() ? 0 : ms);
+    this.bumpIdle(12000);
+  }
+
+  pointOfView() { return this.globe.pointOfView(); }
+
+  /** Pause/resume the idle spin. */
+  private bumpIdle(ms = 6000) {
+    const controls = this.globe.controls();
+    controls.autoRotate = false;
+    clearTimeout(this.idleTimer);
+    if (prefersReducedMotion()) return;
+    this.idleTimer = window.setTimeout(() => {
+      if (!this.selected) controls.autoRotate = true;
+    }, ms);
+  }
+
+  private resize() {
+    this.globe.width(innerWidth).height(innerHeight);
+    // On phones the bottom sheet covers the lower part of the screen, so lift the globe up a little.
+    this.globe.globeOffset([0, innerWidth <= 720 ? -Math.round(innerHeight * 0.12) : 0]);
+    this.bloom?.setSize(innerWidth, innerHeight);
+  }
+
+  private setHover(iso: string | null) {
+    if (iso === this.hovered) return;
+    this.hovered = iso;
+    this.refreshPolygons();
+  }
+
+  // ---------- Channel: country polygons ----------
+
+  private polygonOwner(): LoadedLayer | null {
+    for (const l of this.layers) {
+      const s = this.styles.get(l.def.id);
+      if (s === 'choropleth' || s === 'extruded') return l;
+    }
+    return null;
+  }
+
+  private value(l: LoadedLayer, iso: string): number | undefined {
+    const v = l.data.values[iso]?.[0];
+    if (v === undefined || !Number.isFinite(v)) return undefined;
+    return v;
+  }
+
+  private capColor(f: CountryFeature): string {
+    const iso = f.properties.iso;
+    const owner = this.polygonOwner();
+    const lift = iso === this.selected ? 0.25 : iso === this.hovered ? 0.15 : 0;
+    if (!owner) return iso === this.selected ? 'rgba(120, 200, 255, 0.45)' : iso === this.hovered ? THEME.countryCapHover : THEME.countryCapIdle;
+    const v = this.value(owner, iso);
+    if (v === undefined) return THEME.noData;
+    return lift ? brighten(owner.color(v), lift) : owner.color(v);
+  }
+
+  private sideColor(f: CountryFeature): string {
+    const owner = this.polygonOwner();
+    if (!owner || this.styles.get(owner.def.id) !== 'extruded') return 'rgba(0,0,0,0)';
+    const v = this.value(owner, f.properties.iso);
+    return v === undefined ? 'rgba(0,0,0,0)' : withAlpha(owner.color(v), 0.75);
+  }
+
+  private polygonAlt(f: CountryFeature): number {
+    const iso = f.properties.iso;
+    const owner = this.polygonOwner();
+    const base = iso === this.selected ? 0.014 : 0.006;
+    if (!owner || this.styles.get(owner.def.id) !== 'extruded') return base;
+    const v = this.value(owner, iso);
+    if (v === undefined) return base;
+    return base + owner.t(v) * 0.06;
+  }
+
+  private refreshPolygons() {
+    // Re-applying the accessors makes globe.gl re-evaluate (and animate) every polygon.
+    const g = this.globe;
+    g.polygonCapColor(g.polygonCapColor())
+      .polygonSideColor(g.polygonSideColor())
+      .polygonStrokeColor(g.polygonStrokeColor())
+      .polygonAltitude(g.polygonAltitude());
+  }
+
+  // ---------- Channels: towers, rings, labels ----------
+
+  private render() {
+    if (!this.countries.length) return;
+    this.refreshPolygons();
+    const owner = this.polygonOwner();
+    const ownerExtruded = owner && this.styles.get(owner.def.id) === 'extruded';
+
+    const barLayers = this.layers.filter((l) => this.styles.get(l.def.id) === 'bars');
+    const bars: BarDatum[] = [];
+    barLayers.forEach((l, i) => {
+      // Several tower layers sit side by side around each country's centre.
+      const offset = barLayers.length > 1 ? offsetAround(i, barLayers.length, 1.1) : [0, 0];
+      for (const [iso, v] of Object.entries(l.data.values).map(([k, [val]]) => [k, val] as const)) {
+        const place = this.places.get(iso);
+        if (!place || !Number.isFinite(v) || (l.def.minValue !== undefined && v < l.def.minValue)) continue;
+        const { lat, lng } = place;
+        const t = l.t(v);
+        const shape = this.shapes.get(iso);
+        const baseAlt = ownerExtruded && shape ? this.polygonAlt(shape) : 0.006;
+        bars.push({
+          kind: 'bar',
+          iso,
+          lat: lat + offset[0],
+          lng: lng + offset[1] / Math.max(0.2, Math.cos(lat * DEG)),
+          alt: baseAlt + 0.01 + t * 0.14,
+          color: l.color(v),
+          radius: this.quality === 'high' ? 0.45 : 0.6,
+          layerId: l.def.id,
+        });
+      }
+    });
+    this.globe.pointsData(bars);
+
+    const ringLayers = this.layers.filter((l) => this.styles.get(l.def.id) === 'rings');
+    const rings: RingDatum[] = [];
+    const hotspots: BarDatum[] = [];
+    for (const l of ringLayers) {
+      let ranked = l.ranked.filter((r) => r.value >= (l.def.minValue ?? -Infinity));
+      if (this.quality === 'low') ranked = ranked.slice(0, 20);
+      for (const r of ranked) {
+        const c = this.places.get(r.iso);
+        if (!c) continue;
+        const t = l.t(r.value);
+        const color = l.color(r.value);
+        const shape = this.shapes.get(r.iso);
+        const ground = shape && ownerExtruded ? this.polygonAlt(shape) : 0.006;
+        rings.push({
+          iso: r.iso,
+          lat: c.lat,
+          lng: c.lng,
+          alt: ground + 0.003,
+          maxR: 1.2 + t * 7,
+          color,
+          period: 1700 - t * 700,
+          speed: 1.2 + t * 2.4,
+        });
+        hotspots.push({ kind: 'bar', iso: r.iso, lat: c.lat, lng: c.lng, alt: ground + 0.01 + t * 0.05, color: brighten(color, 0.35), radius: 0.3 + t * 0.55, layerId: l.def.id });
+      }
+    }
+    this.globe.ringsData(rings);
+    if (hotspots.length) this.globe.pointsData([...bars, ...hotspots]);
+    this.renderLabels();
+  }
+
+  private renderLabels() {
+    const labels: LabelDatum[] = [];
+    const top = this.layers[this.layers.length - 1];
+    const seen = new Set<string>();
+    if (top) {
+      const n = Math.min(top.def.labelTop ?? 0, this.quality === 'high' ? 5 : 3);
+      for (const r of top.ranked.slice(0, n)) {
+        const c = this.places.get(r.iso);
+        if (!c || (top.def.minValue !== undefined && r.value < top.def.minValue)) continue;
+        seen.add(r.iso);
+        labels.push({
+          iso: r.iso,
+          lat: c.lat,
+          lng: c.lng,
+          text: `${c.name} ${top.format(r.value)}`,
+          size: 1.5,
+          color: THEME.label,
+          alt: 0.03 + this.labelLift(c),
+        });
+      }
+    }
+    if (this.selected && !seen.has(this.selected)) {
+      const c = this.places.get(this.selected);
+      if (c) labels.push({ iso: c.iso, lat: c.lat, lng: c.lng, text: c.name, size: 1.8, color: '#ffffff', alt: 0.02 + this.labelLift(c) });
+    }
+    this.globe.labelsData(labels);
+  }
+
+  /** Lift labels above extruded countries so they don't get buried. */
+  private labelLift(c: Place) {
+    const owner = this.polygonOwner();
+    const shape = this.shapes.get(c.iso);
+    return shape && owner && this.styles.get(owner.def.id) === 'extruded' ? this.polygonAlt(shape) : 0;
+  }
+}
+
+function offsetAround(i: number, n: number, r: number): [number, number] {
+  const a = (i / n) * Math.PI * 2 + Math.PI / 4;
+  return [Math.sin(a) * r, Math.cos(a) * r];
+}
+
+export function withAlpha(c: string, a: number): string {
+  const col = rgb(c);
+  col.opacity = a;
+  return col.formatRgb();
+}
+
+function brighten(c: string, amt: number): string {
+  const col = rgb(c);
+  const f = (x: number) => x + (255 - x) * amt;
+  return rgb(f(col.r), f(col.g), f(col.b), col.opacity).formatRgb();
+}

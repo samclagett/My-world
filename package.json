@@ -1,0 +1,38 @@
+{
+  "name": "my-world",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A 3D interactive data globe for understanding the state of the world.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "pipeline": "node pipeline/run.mjs",
+    "pipeline:countries": "node pipeline/build-countries.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "d3-color": "^3.1.1",
+    "d3-geo": "^3.1.2",
+    "d3-interpolate": "^3.0.2",
+    "d3-scale": "^4.0.3",
+    "d3-scale-chromatic": "^3.1.1",
+    "globe.gl": "^2.46.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/d3-color": "^3.1.3",
+    "@types/d3-geo": "^3.1.1",
+    "@types/d3-interpolate": "^3.0.4",
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-scale-chromatic": "^3.1.0",
+    "@types/geojson": "^7946.0.16",
+    "@types/three": "^0.187.0",
+    "typescript": "~5.9",
+    "vite": "^8.4.1"
+  }
+}

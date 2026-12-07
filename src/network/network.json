@@ -1,0 +1,27 @@
+{
+  "about": "The issue network: how categories cause and affect each other. Powers the 'why' links in Phase 4 and is the bridge to Synergy in Phase 6. Nodes are W2GAFA category ids; links read 'from drives to'.",
+  "nodes": [
+    "environment", "biodiversity-oceans", "water-sanitation", "energy", "hunger-food", "natural-disasters",
+    "wars-conflict", "refugees-migration", "economics", "poverty-wealth", "demographics", "politics",
+    "human-rights", "gender-equality", "health", "education", "homelessness", "incarceration",
+    "organised-crime", "trade-flows", "environment-vs-welfare"
+  ],
+  "links": [
+    { "from": "energy", "to": "environment", "label": "fossil energy drives CO₂ emissions" },
+    { "from": "environment", "to": "natural-disasters", "label": "warming intensifies heatwaves, floods and fires" },
+    { "from": "environment", "to": "water-sanitation", "label": "climate change worsens water stress" },
+    { "from": "water-sanitation", "to": "hunger-food", "label": "water stress reduces harvests" },
+    { "from": "hunger-food", "to": "wars-conflict", "label": "food insecurity raises conflict risk" },
+    { "from": "wars-conflict", "to": "refugees-migration", "label": "conflict forces people to flee" },
+    { "from": "wars-conflict", "to": "hunger-food", "label": "conflict disrupts food supply" },
+    { "from": "economics", "to": "energy", "label": "richer economies use more energy" },
+    { "from": "economics", "to": "health", "label": "income funds health care" },
+    { "from": "education", "to": "economics", "label": "education raises productivity" },
+    { "from": "gender-equality", "to": "demographics", "label": "girls' education lowers fertility" },
+    { "from": "poverty-wealth", "to": "homelessness", "label": "poverty drives homelessness" },
+    { "from": "politics", "to": "human-rights", "label": "democracy protects rights" },
+    { "from": "organised-crime", "to": "wars-conflict", "label": "trafficking funds armed groups" },
+    { "from": "trade-flows", "to": "biodiversity-oceans", "label": "commodity demand drives deforestation" },
+    { "from": "demographics", "to": "environment", "label": "population growth adds pressure on resources" }
+  ]
+}

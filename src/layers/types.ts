@@ -1,0 +1,88 @@
+// The layer plug-in contract. The globe engine never changes: a new idea is a new folder in
+// src/layers containing an index.ts that default-exports a LayerDefinition (plus a pipeline entry
+// in pipeline/layers.config.mjs that writes its data file).
+import type { CategoryId } from './categories';
+
+/**
+ * How a layer is drawn.
+ * - choropleth: colours each country
+ * - extruded:   colours each country and raises it like a tower
+ * - bars:       a glowing hexagonal tower at each country's centre
+ * - rings:      pulsing rings and a glowing hotspot at each country's centre
+ *
+ * Only one layer at a time can colour the countries. When two country-colour layers are stacked,
+ * the most recently added one keeps the colours and the other switches to bars automatically.
+ */
+export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings';
+
+export type ScaleType = 'linear' | 'sqrt' | 'log';
+
+export interface LayerDefinition {
+  id: string;
+  name: string;
+  /** Short name for legends and the sidebar. */
+  shortName: string;
+  category: CategoryId;
+  /** One or two sentences in plain English: what the number means. */
+  description: string;
+  /** Shown on screen next to the layer at all times. */
+  source: { name: string; url: string };
+  /** Path inside /data, e.g. 'layers/co2-per-capita.json'. */
+  dataFile: string;
+  updateFrequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  unit: string;
+  style: RenderStyle;
+  scale: {
+    type: ScaleType;
+    /** Colour ramp: t in [0, 1] → CSS colour. */
+    palette: (t: number) => string;
+    /** Fixed domain. If left out, it's worked out from the data (ignoring extreme outliers). */
+    domain?: [number, number];
+  };
+  /** True if a higher number is good news (used to colour trends green or red). */
+  higherIsBetter?: boolean;
+  /** Values below this are not drawn (for example, zero conflict deaths). */
+  minValue?: number;
+  /** Format a value for display. Defaults to a compact number. */
+  format?: (v: number) => string;
+  /** How many of the highest countries get a floating label on the globe. */
+  labelTop?: number;
+  /** Show a world total in the sidebar (only for counts that add up, like deaths). */
+  showTotal?: boolean;
+  /** Has a year-by-year series (feeds trends now, and the time slider later). */
+  timeSeries?: boolean;
+}
+
+/** The JSON file written by the pipeline for each layer. */
+export interface LayerFile {
+  id: string;
+  unit: string;
+  latestYear: number;
+  /** Date the pipeline last fetched the data (YYYY-MM-DD). */
+  updated: string;
+  source: { name: string; url: string; licence?: string; published?: string | null; citation?: string | null };
+  notes?: string;
+  countries: number;
+  /** ISO3 → [latest value, year of that value] */
+  values: Record<string, [number, number]>;
+  /** ISO3 → [[year, value], ...] */
+  series: Record<string, [number, number][]>;
+}
+
+/** A layer with its data loaded and its scale worked out. Built by data.ts. */
+export interface LoadedLayer {
+  def: LayerDefinition;
+  data: LayerFile;
+  /** Value → 0..1 position on the colour/height scale. */
+  t: (v: number) => number;
+  color: (v: number) => string;
+  domain: [number, number];
+  /** Countries sorted highest first. */
+  ranked: { iso: string; value: number; year: number }[];
+  rank: Map<string, number>;
+  format: (v: number) => string;
+}
+
+export function defineLayer(def: LayerDefinition): LayerDefinition {
+  return def;
+}

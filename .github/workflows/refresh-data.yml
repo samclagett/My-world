@@ -1,0 +1,51 @@
+# Fetches fresh data from every source, rebuilds /data, and commits any changes.
+# Runs weekly (Monday 03:00 UTC = 2pm Sydney in summer), on demand, and whenever pipeline code changes.
+name: Refresh data
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'pipeline/**'
+      - '.github/workflows/refresh-data.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-data-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build country shapes
+        run: node pipeline/build-countries.mjs
+      - name: Fetch and clean layer data
+        id: pipeline
+        # If one source is down, the others still update and the old file for the broken one is kept.
+        continue-on-error: true
+        run: node pipeline/run.mjs
+      - name: Commit changed data
+        run: |
+          git config user.name "my-world-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "No data changes."
+          else
+            git commit -m "Refresh data ($(date -u +%Y-%m-%d))"
+            git push
+          fi
+      - name: Report failed sources
+        if: steps.pipeline.outcome == 'failure'
+        run: |
+          echo "::warning::One or more data sources failed. See the 'Fetch and clean layer data' step. data/layers/manifest.json lists which."
+          exit 1

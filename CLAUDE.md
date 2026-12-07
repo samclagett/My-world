@@ -1,0 +1,14 @@
+# Notes for Claude Code
+
+Sam doesn't hand-code; explain any manual steps in plain, numbered instructions.
+The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9wrYK5c8ev5eosdJkuN).
+
+- Free tools and free data only. Only reliable, numbers-based sources. Every layer must show its source and data year.
+- Phone performance matters: test at phone size, keep effects behind the quality setting in `src/globe/performance.ts`.
+- New layer = `pipeline/layers.config.mjs` entry + `src/layers/<id>/index.ts` (default export `defineLayer({...})`).
+  The globe engine (`src/globe/engine.ts`) should not need changes for a new layer.
+- Country codes: ISO3 as used by Natural Earth `ADM0_A3` (Kosovo = KOS). Aliases live in `pipeline/lib/util.mjs`.
+- Pipeline scripts are plain Node ESM with no dependencies. A failing source must never delete existing data.
+- The repo is `samclagett/My-world` (capital M). Vite `base` is `./` so the site works at any path.
+- No Supabase for now: Sam's free Supabase project slots are full. Saved views use `LocalViewStore`; a future
+  store must implement `ViewStore` in `src/features/saved-views/types.ts`.

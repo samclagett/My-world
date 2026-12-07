@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#03060f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="My World" />
+    <meta name="description" content="A 3D interactive globe for understanding the state of the world, built on reliable, numbers-based sources." />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>My World</title>
+  </head>
+  <body>
+    <div id="globe" aria-label="Interactive globe"></div>
+    <div id="app"></div>
+    <div id="boot" class="boot"><div class="boot-orb"></div><p>Loading the world…</p></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
