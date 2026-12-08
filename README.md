@@ -29,6 +29,9 @@ Natural Earth (public domain). Phases 2 and 3 added many more (open the Layers m
 | Trade in goods | US$, from seller to buyer | IMF International Trade in Goods (IMTS) | 2000 to latest |
 | Oil, gas and coal / Metal ore / Grain / Soybean and oil seed trade | US$, from seller to buyer | UN Comtrade (imports as reported by buyers) | latest year |
 
+| Deforestation in soy and beef exports | hectares of forest clearing (5-year total), Brazil and Argentina → importers | Trase (SEI and Global Canopy) | years all three datasets cover |
+| Deforestation in palm oil and pulp exports | hectares (10-year total), Indonesia → importers | Trase | years both datasets cover |
+
 Tap a country to see only its flows, with its biggest partners labelled. Refugee and goods-trade
 flows follow the time slider. UN Comtrade's free API allows about 100 requests an hour, so the
 commodity layers ask the biggest importers first and only refresh every 25 days.
