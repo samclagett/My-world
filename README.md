@@ -43,6 +43,16 @@ commodity layers ask the biggest importers first and only refresh every 25 days.
   to swap them).
 - **Tap a country** to fly to it and see its numbers, rank and trend in the sidebar.
 - **Zoom in** and the sidebar shows whichever country is in the middle of the screen.
+- **How it connects** (under a country's numbers): each layer's causes and effects from the issue
+  network, the country's own number on the linked issue, and whether the pattern holds across every
+  country in the data. **Similar places** draws glowing threads to the countries that sit closest on both.
+- **Compare** (⇄ next to a country's name): pick a second country to see the two side by side.
+- **Progress** tab: how many countries got better or worse on each measure since about 2000. Tap a
+  measure to colour the globe by each country's change (green = better). Tap a country for its own list.
+- **Planet vs people** tab: doughnut economics. Every country by how many of 11 social needs it meets
+  and how many of 6 planetary boundaries it crosses (University of Leeds, Fanning et al. 2022, data to
+  2015), with each country's own doughnut, plus a check with the latest data (CO₂ per person against
+  life expectancy).
 - **Saved views** (in the Layers panel) are stored in this browser. The address bar also always holds
   a link to the current view, so you can bookmark or share it.
 - **Visual quality**: Auto turns off the heavier effects (glow, dotted land) on phones and slower
@@ -55,9 +65,10 @@ commodity layers ask the biggest importers first and only refresh every 25 days.
 src/globe         globe engine, theme, performance mode
 src/layers        one folder per layer (definition + style), plus the layer contract and registry
 src/ui            layer menu, legends (with source + date), sidebar
-src/features      saved views, shareable links (tours, compare etc. come later)
+src/features      saved views, shareable links, why links, compare, progress, planet vs people
 src/network       network.json: how issues cause and affect each other
-data              processed data the site loads (written by the pipeline)
+data              processed data the site loads (written by the pipeline); insights.json sums up
+                  every layer in one small file for compare, progress and why links
 pipeline          scripts that fetch and clean each source (run by GitHub Actions)
 .github/workflows deploy.yml (publish the site) and refresh-data.yml (weekly data update)
 ```

@@ -8,7 +8,13 @@ import type { LoadedLayer } from './layers/types';
 import { atYear, yearRange } from './layers/time';
 import { renderLayerMenu, createMenuHost } from './ui/layer-menu';
 import { renderLegends } from './ui/legend';
-import { renderSidebar } from './ui/sidebar';
+import { renderSidebar, type View } from './ui/sidebar';
+import { loadInsights, type Insights } from './features/insights';
+import { whySection, whyThreads } from './features/why';
+import { progressCountry, progressLayer, progressStats, progressWorld } from './features/progress';
+import { loadDoughnut, planetCountry, planetLayer, planetWorld, type DoughnutFile } from './features/planet';
+import { compareBody, pickBody } from './features/compare';
+import type { Thread } from './globe/engine';
 import { createTimeSlider, renderTimeSlider } from './ui/time-slider';
 import { el, isPhone } from './ui/dom';
 import { toast } from './ui/toast';
@@ -33,6 +39,19 @@ const state = {
   /** Year on the time slider, or null for the latest data. */
   year: null as number | null,
   playing: false,
+  /** Sidebar tab. */
+  view: 'layers' as View,
+  /** Compare mode: the second country, and whether we're waiting for it to be tapped. */
+  compare: null as string | null,
+  picking: false,
+  /** Progress tab: the measure whose change colours the globe. */
+  progressLayer: null as string | null,
+  /** Why links: the link whose similar places are threaded on the globe ("from>to"). */
+  whyOpen: null as string | null,
+  /** Planet tab: the grid square whose countries are listed ("crossed,met"). */
+  planetCell: null as string | null,
+  insights: null as Insights | null,
+  doughnut: null as DoughnutFile | null,
 };
 
 // ---------- Layout ----------
@@ -108,6 +127,21 @@ function bringToTop(id: string) {
 }
 
 function selectCountry(iso: string | null) {
+  // Compare mode: a tap picks (or changes) the second country; tapping the sea leaves compare mode.
+  if (state.selected && (state.picking || state.compare)) {
+    if (!iso) { state.picking = false; state.compare = null; renderAll(); writeHash(currentView()); return; }
+    if (iso !== state.selected) {
+      state.picking = false;
+      state.compare = iso;
+      flyBetween(state.selected, iso);
+      if (sheet.get() === 'peek') sheet.set('half');
+      renderAll();
+      writeHash(currentView());
+      return;
+    }
+  }
+  state.picking = false;
+  state.compare = null;
   state.selected = iso;
   state.focus = null;
   engine.select(iso);
@@ -118,6 +152,73 @@ function selectCountry(iso: string | null) {
   else if (sheet.get() === 'full') sheet.set('half');
   renderAll();
   writeHash(currentView());
+}
+
+/** Point the camera so both countries are in view. */
+function flyBetween(a: string, b: string) {
+  const pa = engine.country(a), pb = engine.country(b);
+  if (!pa || !pb) return;
+  let dl = pb.lng - pa.lng;
+  if (dl > 180) dl -= 360;
+  if (dl < -180) dl += 360;
+  const lng = pa.lng + dl / 2;
+  const lat = (pa.lat + pb.lat) / 2;
+  const span = Math.max(Math.abs(dl), Math.abs(pb.lat - pa.lat));
+  engine.flyTo(lat, lng, Math.min(3.2, Math.max(1.3, 1 + span / 45)) * (isPhone() ? 1.3 : 1), 1400);
+}
+
+function setView(v: View) {
+  if (v === state.view) return;
+  state.view = v;
+  state.planetCell = null;
+  if (v !== 'layers' && isPhone() && sheet.get() === 'peek') sheet.set('half');
+  if (v === 'planet' && !state.doughnut) loadDoughnut().then((d) => { state.doughnut = d; renderSide(); });
+  renderAll();
+  writeHash(currentView());
+}
+
+function onAction(action: string, el: HTMLElement) {
+  switch (action) {
+    case 'add-layer':
+      toggleLayer(el.dataset.id!);
+      break;
+    case 'why-thread':
+      state.whyOpen = state.whyOpen === el.dataset.key ? null : el.dataset.key!;
+      renderAll();
+      if (state.whyOpen && isPhone() && sheet.get() === 'full') sheet.set('half');
+      break;
+    case 'progress-layer':
+      state.progressLayer = state.progressLayer === el.dataset.id ? null : el.dataset.id!;
+      renderAll();
+      break;
+    case 'planet-cell':
+      state.planetCell = state.planetCell === el.dataset.cell ? null : el.dataset.cell!;
+      renderSide();
+      break;
+    case 'compare-start':
+      state.picking = true;
+      if (isPhone() && sheet.get() === 'peek') sheet.set('half');
+      renderAll();
+      break;
+    case 'compare-cancel':
+      state.picking = false;
+      renderAll();
+      break;
+    case 'compare-close':
+      state.compare = null;
+      state.picking = false;
+      renderAll();
+      writeHash(currentView());
+      break;
+    case 'compare-swap': {
+      if (!state.selected || !state.compare) break;
+      [state.selected, state.compare] = [state.compare, state.selected];
+      engine.select(state.selected, false);
+      renderAll();
+      writeHash(currentView());
+      break;
+    }
+  }
 }
 
 // ---------- Time slider ----------
@@ -172,7 +273,7 @@ function stopPlaying() {
 }
 
 function currentView(): ViewState {
-  return { layers: state.active, country: state.selected, pov: engine.pointOfView(), year: state.year };
+  return { layers: state.active, country: state.selected, pov: engine.pointOfView(), year: state.year, view: state.view, compare: state.compare };
 }
 
 function applyView(v: Partial<ViewState>) {
@@ -182,6 +283,15 @@ function applyView(v: Partial<ViewState>) {
   if (v.country !== undefined) {
     state.selected = v.country && engine.country(v.country) ? v.country : null;
     engine.select(state.selected, false);
+  }
+  if (v.view !== undefined) {
+    state.view = v.view ?? 'layers';
+    if (state.view !== 'layers' && isPhone() && sheet.get() === 'peek') sheet.set('half');
+    if (state.view === 'planet' && !state.doughnut) loadDoughnut().then((d) => { state.doughnut = d; renderSide(); });
+  }
+  if (v.compare !== undefined) {
+    state.picking = false;
+    state.compare = state.selected && v.compare && v.compare !== state.selected && engine.country(v.compare) ? v.compare : null;
   }
   if (v.pov) engine.flyTo(v.pov.lat, v.pov.lng, v.pov.altitude, 1200);
   else if (state.selected) {
@@ -232,10 +342,57 @@ function renderMenu() {
   topbar.querySelector('.count')!.textContent = n ? String(n) : '';
 }
 
+/** The sidebar body for the current tab (or compare mode), or undefined for the layer cards. */
+function sideBody(iso: string | null): { body?: string; extra?: string } {
+  const ins = state.insights;
+  const name = (i: string) => engine.country(i)?.name ?? i;
+  const avail = new Set(availableLayers().map((l) => l.id));
+  const loading = '<div class="empty"><p class="muted">Loading…</p></div>';
+  if (state.selected && state.picking) return { body: pickBody(engine.country(state.selected)!, engine.allPlaces()) };
+  if (state.selected && state.compare) {
+    return { body: ins ? compareBody({ a: engine.country(state.selected)!, b: engine.country(state.compare)!, layerIds: state.active, defs: LAYERS_BY_ID, available: avail, insights: ins }) : loading };
+  }
+  if (state.view === 'progress') {
+    if (!ins) return { body: loading };
+    const defs = availableLayers();
+    return { body: iso ? progressCountry(iso, name(iso), defs, ins, state.progressLayer) : progressWorld(progressStats(defs, ins), state.progressLayer) };
+  }
+  if (state.view === 'planet') {
+    if (!ins) return { body: loading };
+    return { body: iso ? planetCountry(iso, name(iso), state.doughnut, ins, LAYERS_BY_ID) : planetWorld(ins, null, state.planetCell, name, LAYERS_BY_ID) };
+  }
+  if (!ins) return {};
+  return { extra: whySection([...state.active].reverse(), iso, { insights: ins, defs: LAYERS_BY_ID, available: avail, active: state.active, countryName: name, open: state.whyOpen }) };
+}
+
+/** The stand-in layer the Progress or Planet tab draws on the globe, if any. */
+function overlayLayer(): LoadedLayer | null {
+  const ins = state.insights;
+  if (!ins || state.compare) return null;
+  if (state.view === 'progress' && state.progressLayer) {
+    const def = LAYERS_BY_ID.get(state.progressLayer);
+    const l = ins.layers[state.progressLayer];
+    return def && l ? progressLayer(def, l, def.source, ins.generated) : null;
+  }
+  if (state.view === 'planet') return planetLayer(ins, LAYERS_BY_ID);
+  return null;
+}
+
+function threads(): Thread[] {
+  if (state.selected && state.compare) return [{ from: state.selected, to: state.compare, color: '#5fe3ff' }];
+  if (state.view !== 'layers' || !state.insights) return [];
+  return whyThreads(state.whyOpen, state.selected, { insights: state.insights, defs: LAYERS_BY_ID, available: new Set(), active: state.active, countryName: (i) => i });
+}
+
 function renderSide() {
   const layers = activeLoaded();
   const iso = state.selected ?? state.focus;
   renderSidebar(sidebar, {
+    ...sideBody(iso),
+    view: state.view,
+    onView: setView,
+    compare: state.picking ? 'picking' : state.compare ? engine.country(state.compare) ?? null : null,
+    onAction,
     layers,
     inactive: availableLayers().filter((l) => !state.active.includes(l.id)),
     country: iso ? engine.country(iso) ?? null : null,
@@ -259,13 +416,21 @@ function renderAll() {
   }
   if (!range && state.playing) { clearInterval(playTimer); state.playing = false; document.body.classList.remove('playing'); }
   const layers = activeLoaded();
-  engine.setLayers(layers);
+  const overlay = overlayLayer();
+  const shown = overlay ? [...layers, overlay] : layers;
+  engine.setLayers(shown);
+  engine.setCompare(state.selected ? state.compare : null);
+  engine.setThreads(threads());
   renderMenu();
   renderSide();
   renderLegends(legends, {
-    layers,
+    layers: shown,
     styleOf: (id) => engine.styleOf(id),
-    onRemove: (id) => toggleLayer(id),
+    onRemove: (id) => {
+      if (id === 'progress') { state.progressLayer = null; renderAll(); }
+      else if (id === 'planet') setView('layers');
+      else toggleLayer(id);
+    },
     onBringToTop: bringToTop,
   });
   renderTimeSlider(timebar, {
@@ -308,7 +473,9 @@ async function boot() {
   if (manifest) setAvailableLayers(Object.entries(manifest.layers).filter(([, m]) => m.countries).map(([id]) => id));
 
   state.savedViews = await viewStore.list();
-  applyView({ layers: fromUrl.layers ?? DEFAULT_LAYERS, country: fromUrl.country ?? null, pov: fromUrl.pov, year: fromUrl.year ?? null });
+  applyView({ layers: fromUrl.layers ?? DEFAULT_LAYERS, country: fromUrl.country ?? null, pov: fromUrl.pov, year: fromUrl.year ?? null, view: fromUrl.view ?? 'layers', compare: fromUrl.compare ?? null });
+  // The summary of every layer, for why links, compare, progress and planet views. Small, but not needed for the first frame.
+  loadInsights().then((ins) => { state.insights = ins; renderAll(); });
 
   document.getElementById('boot')?.classList.add('done');
   setTimeout(() => document.getElementById('boot')?.remove(), 900);

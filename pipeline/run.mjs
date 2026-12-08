@@ -7,6 +7,7 @@
 import layers from './layers.config.mjs';
 import { buildLayerFile, buildEventsFile, buildFlowFile, writeJson, readJson, today } from './lib/util.mjs';
 import { countryAt } from './lib/geo.mjs';
+import { buildInsights } from './build-insights.mjs';
 
 const args = process.argv.slice(2);
 const eventsOnly = args.includes('--events');
@@ -54,6 +55,11 @@ for (const layer of selected) {
 
 manifest.generated = today();
 await writeJson('layers/manifest.json', manifest);
+// The summary file for compare, progress and why links (not needed after an events-only refresh).
+if (!eventsOnly) {
+  try { await buildInsights(); console.log('▶ insights.json rebuilt'); }
+  catch (err) { failures++; console.error(`  ✗ insights: ${err.stack ?? err}`); }
+}
 if (failures) {
   console.error(`${failures} layer(s) failed. Existing data files were kept.`);
   process.exitCode = 1;

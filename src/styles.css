@@ -131,6 +131,101 @@ button.chip:hover { color: var(--text); border-color: var(--accent); }
 .ev-link { flex: none; text-decoration: none; color: var(--muted); padding: 4px 6px; border-radius: 6px; }
 .ev-link:hover { color: var(--accent); background: rgba(255, 255, 255, .05); }
 
+/* ---------- Phase 4: tabs, why links, progress, planet vs people, compare ---------- */
+.tabs { margin: 10px 16px 0; flex: none; }
+.tabs button { white-space: nowrap; }
+.btn-mini { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(95, 227, 255, .35); background: rgba(95, 227, 255, .1); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.btn-mini:hover { background: rgba(95, 227, 255, .2); }
+.vs { color: var(--muted); font-weight: 500; font-size: .75em; }
+.chip.on { color: var(--text); border-color: var(--accent); background: rgba(95, 227, 255, .14); }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.card-src.show { display: block; font-size: 11px; color: var(--muted); margin-top: 8px; }
+.card-src.show a { color: #9fdcff; text-decoration: none; }
+
+/* Why links */
+.why h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+.why-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.why-row { border: 1px solid var(--line); border-left: 3px solid var(--cat); border-radius: 10px; padding: 8px 10px; background: rgba(255, 255, 255, .025); }
+.why-dir { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.why-dir b { color: var(--text); }
+.why-label { font-size: 13px; margin: 2px 0 4px; }
+.why-val { display: block; font-size: 12px; color: var(--muted); }
+.why-val b { color: var(--text); }
+.pat { display: block; font-size: 11.5px; margin-top: 3px; padding-left: 14px; position: relative; color: var(--muted); }
+.pat::before { content: ''; position: absolute; left: 0; top: 5px; width: 8px; height: 8px; border-radius: 2px; background: currentColor; opacity: .8; }
+.pat.agree { color: #8be9a8; } .pat.against { color: #ffb08a; } .pat.weak { color: var(--muted); }
+.why-btns { margin-top: 6px; }
+.why-btns .chip { margin-bottom: 0; }
+.why-sim-head { margin-top: 6px; }
+.why-sim .chip { margin-top: 4px; }
+
+/* Progress */
+.prog-head { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; margin: 12px 0 4px; }
+.prog-list, .pc-list { list-style: none; margin: 0; padding: 0; }
+.prog-row, .pc-row { width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 10px; padding: 7px 6px; display: grid; gap: 3px; }
+.prog-row:hover, .pc-row:hover { background: rgba(255, 255, 255, .05); }
+.prog-row.on, .pc-row.on { border-color: var(--accent); background: rgba(95, 227, 255, .08); }
+.pr-name { font-weight: 600; }
+.pr-bar { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .06); }
+.pr-bar span { height: 100%; animation: grow .8s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left; }
+.pr-bar .b { background: var(--good); box-shadow: 0 0 10px rgba(74, 222, 128, .5); } .pr-bar .s { background: #46516a; } .pr-bar .w { background: var(--bad); }
+.pr-nums { font-size: 12px; } .pr-med { font-size: 11px; }
+.pc-row { grid-template-columns: 1fr auto; align-items: baseline; column-gap: 10px; }
+.pc-name { font-weight: 600; font-size: 13px; }
+.pc-ch { font-size: 12px; font-weight: 700; text-align: right; }
+.pc-ch.flat { color: var(--muted); }
+.pc-vals { grid-column: 1 / -1; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pc-vals b { color: var(--text); }
+
+/* Planet vs people */
+.planet-grid, .planet-scatter { width: 100%; height: auto; display: block; margin-top: 8px; }
+.planet-grid .axis text, .planet-scatter .axis text { fill: var(--muted); font-size: 9px; font-family: var(--font); }
+.planet-grid .hit { cursor: pointer; }
+.planet-grid .hit:hover { fill: rgba(255, 255, 255, .08); }
+.planet-grid circle.sel, .planet-scatter circle.sel { stroke: var(--accent); stroke-width: 2; filter: drop-shadow(0 0 4px var(--accent)); }
+.planet-scatter .gl { stroke: rgba(255, 255, 255, .07); }
+.planet-scatter .fair { stroke: #4ade80; stroke-dasharray: 3 3; stroke-opacity: .7; }
+.planet-scatter circle[data-iso] { cursor: pointer; }
+.planet-axis { text-align: center; margin-top: 2px; }
+.planet-sel { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.planet-cell { margin-top: 8px; }
+.planet-cell .chip { margin-top: 4px; }
+.planet-fact { margin-top: 10px; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: rgba(74, 222, 128, .08); border: 1px solid rgba(74, 222, 128, .25); }
+.planet-key { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.planet-key summary { cursor: pointer; color: var(--accent); }
+.planet-key ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 3px; }
+.planet-key li { display: flex; align-items: center; gap: 8px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.doughnut { width: min(100%, 300px); height: auto; display: block; margin: 8px auto 4px; filter: drop-shadow(0 0 12px rgba(74, 222, 128, .25)); }
+.doughnut text { font-family: var(--font); font-size: 8.5px; }
+.doughnut .dn-mid { fill: var(--muted); font-size: 9px; } .doughnut .dn-out { fill: #ffd2a8; font-size: 10px; }
+.dn-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12.5px; }
+.dn-list li { display: flex; justify-content: space-between; gap: 10px; }
+.dn-list li span:first-child { color: var(--text); }
+
+/* Compare */
+.cmp-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 6px; }
+.cmp-head .cb { text-align: right; }
+.ca { color: #5fe3ff; } .cb { color: #ffb547; }
+.cmp-sum { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.cmp-list { list-style: none; margin: 0; padding: 0; }
+.cmp-row { padding: 7px 0; border-top: 1px solid rgba(120, 190, 255, .08); }
+.cmp-row.active .cmp-name { color: var(--accent); }
+.cmp-name { font-size: 12.5px; font-weight: 600; margin-bottom: 3px; }
+.cmp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cmp-cell { display: grid; gap: 3px; }
+.cmp-cell.b { text-align: right; }
+.cmp-val { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+.cmp-val small { font-weight: 400; color: var(--muted); font-size: 10px; }
+.cmp-cell.win .cmp-val::after { content: ' ✓'; color: var(--good); font-size: 12px; }
+.cmp-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .07); overflow: hidden; display: flex; }
+.cmp-cell.a .cmp-bar span { background: #5fe3ff; }
+.cmp-cell.b .cmp-bar { justify-content: flex-end; }
+.cmp-cell.b .cmp-bar span { background: #ffb547; }
+.cmp-bar span { height: 100%; border-radius: 3px; animation: grow .8s cubic-bezier(.2, .8, .2, 1) both; }
+.cmp-cell.b .cmp-bar span { transform-origin: right; }
+.cmp-picks .chip { margin-top: 4px; }
+
 /* ---------- Legends ---------- */
 .legends { position: fixed; z-index: 9; left: 12px; bottom: 12px; width: 300px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; max-height: calc(100% - 90px); overflow-y: auto; scrollbar-width: none; transition: left .35s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
 body.menu-open .legends { left: 324px; }
@@ -181,7 +276,13 @@ body.playing .card, body.playing .tl-bar span, body.playing .legend { animation:
 
 /* ---------- Phone: sidebar becomes a bottom sheet (peek / half / full, see ui/sheet.ts) ---------- */
 @media (max-width: 720px) {
-  :root { --peek-h: calc(150px + var(--safe-bottom)); }
+  :root { --peek-h: calc(186px + var(--safe-bottom)); }
+  .tabs { margin: 0 14px 8px; }
+  .tabs button { padding: 5px 2px; font-size: 12px; }
+  .btn-mini span { display: none; }
+  .btn-mini { width: 34px; justify-content: center; padding: 0; }
+  /* Without the headline strip (other tabs, compare mode), the peek is just the header and tabs. */
+  .sidebar:not([data-view='layers'])[data-sheet='peek'] { height: calc(118px + var(--safe-bottom)); }
   .brand { font-size: 16px; }
   .btn.ghost { padding: 7px 12px; }
   .menu { top: 0; left: 0; bottom: 0; width: min(88vw, 340px); border-radius: 0 var(--radius) var(--radius) 0; padding-top: var(--safe-top); z-index: 30; }
