@@ -32,8 +32,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Probe (temporary)
-        run: bash pipeline/probe.sh || true
       - name: Build country shapes
         run: node pipeline/build-countries.mjs
       - name: Fetch and clean layer data

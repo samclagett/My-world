@@ -29,6 +29,7 @@ export const PALETTES = {
   flowFuel: ramp('#b5452a', '#ff6a3d', '#ffa44d', '#ffe2a8'),
   flowOre: ramp('#7a5a4a', '#c77d5a', '#e8a87c', '#ffe6d2'),
   flowCereal: ramp('#9a8a2a', '#d4c04a', '#f2e27a', '#fffbd8'),
+  flowForest: ramp('#5a7a2a', '#9ac23a', '#e0e04a', '#ff9a3d', '#ff4a3d'),
   flowOilseed: ramp('#3f8a3a', '#6fc25a', '#a8e67a', '#eaffd0'),
   /** Diverging: blue below zero, white at 0 °C (a quarter of the way along a −1 to 3 domain), red above. */
   temperature: ramp('#2f6fd6', '#f2f2f2', '#ffb347', '#ff3d3d', '#a0002a'),
