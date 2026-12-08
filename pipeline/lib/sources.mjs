@@ -554,7 +554,9 @@ export async function traseDeforestationFlows(datasets) {
   const iso3 = await iso2to3();
   const flows = new Map(); // "from|to|year" → hectares
   const used = [];
+  const yearsBySlug = [];
   for (const [slug, column] of Object.entries(datasets)) {
+    const years = new Set();
     const file = `/tmp/trase-${slug}.zip`;
     try {
       const page = await fetchText(`https://trase.earth/open-data/datasets/supply-chains-${slug}`, { headers: { 'user-agent': 'Mozilla/5.0' } });
@@ -587,20 +589,27 @@ export async function traseDeforestationFlows(datasets) {
         if (!from || !to || from === to) continue;
         const key = `${from}|${to}|${cells[iYear]}`;
         flows.set(key, (flows.get(key) ?? 0) + v);
+        years.add(Number(cells[iYear]));
       }
-      console.log(`  ${slug}: ${rows} rows`);
+      console.log(`  ${slug}: ${rows} rows, years ${Math.min(...years)}–${Math.max(...years)}`);
       used.push(slug);
+      yearsBySlug.push(years);
     } catch (err) {
       console.warn(`  Trase ${slug} failed: ${err.message}`);
     } finally {
       await unlink(file).catch(() => {});
     }
   }
-  if (!used.length) throw new Error('Trase: every dataset failed');
-  const list = [...flows].map(([k, value]) => {
-    const [from, to, year] = k.split('|');
-    return { from, to, year: Number(year), value };
-  });
+  if (used.length < Object.keys(datasets).length) throw new Error('Trase: a dataset failed, keeping the previous file');
+  // Only years every dataset covers, so a commodity dropping out of the data never looks like a real fall.
+  const common = [...yearsBySlug[0]].filter((y) => yearsBySlug.every((s) => s.has(y)));
+  console.log(`  years covered by every dataset: ${common.sort().join(', ')}`);
+  const list = [...flows]
+    .map(([k, value]) => {
+      const [from, to, year] = k.split('|');
+      return { from, to, year: Number(year), value };
+    })
+    .filter((f) => common.includes(f.year));
   // Each country's own number: the deforestation embedded in what it imports.
   const totals = new Map();
   for (const f of list) totals.set(`${f.to}|${f.year}`, (totals.get(`${f.to}|${f.year}`) ?? 0) + f.value);
