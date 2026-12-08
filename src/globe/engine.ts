@@ -248,10 +248,44 @@ export class GlobeEngine {
     }, ms);
   }
 
+  private bottomInset = 0;
+  private offsetY = 0;
+  private offsetAnim = 0;
+
+  /**
+   * How much of the bottom of the screen is covered (the phone bottom sheet). The globe slides up so its
+   * centre, and the country you tapped, stay in the middle of the part you can see.
+   */
+  setBottomInset(px: number) {
+    if (px === this.bottomInset) return;
+    this.bottomInset = px;
+    this.updateOffset();
+  }
+
+  private updateOffset(animate = true) {
+    const top = 60; // the top bar
+    const target = this.bottomInset ? -Math.round((this.bottomInset + 12 - top) / 2) : 0;
+    cancelAnimationFrame(this.offsetAnim);
+    const from = this.offsetY;
+    if (!animate || prefersReducedMotion() || Math.abs(target - from) < 2) {
+      this.offsetY = target;
+      this.globe.globeOffset([0, target]);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 320);
+      const e = 1 - (1 - k) ** 3;
+      this.offsetY = from + (target - from) * e;
+      this.globe.globeOffset([0, this.offsetY]);
+      if (k < 1) this.offsetAnim = requestAnimationFrame(step);
+    };
+    this.offsetAnim = requestAnimationFrame(step);
+  }
+
   private resize() {
     this.globe.width(innerWidth).height(innerHeight);
-    // On phones the bottom sheet covers the lower part of the screen, so lift the globe up a little.
-    this.globe.globeOffset([0, innerWidth <= 720 ? -Math.round(innerHeight * 0.12) : 0]);
+    this.updateOffset(false);
     this.bloom?.setSize(innerWidth, innerHeight);
   }
 

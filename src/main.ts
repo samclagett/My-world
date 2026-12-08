@@ -12,6 +12,7 @@ import { renderSidebar } from './ui/sidebar';
 import { createTimeSlider, renderTimeSlider } from './ui/time-slider';
 import { el, isPhone } from './ui/dom';
 import { toast } from './ui/toast';
+import { setupSheet } from './ui/sheet';
 import { viewStore, type SavedView, type ViewState } from './features/saved-views';
 import { readHash, writeHash } from './features/url-state';
 
@@ -59,6 +60,9 @@ const engine = new GlobeEngine(
   },
   initialQuality,
 );
+
+// Phone bottom sheet: the globe keeps its centre in the visible area above it.
+const sheet = setupSheet(sidebar, (h) => engine.setBottomInset(h));
 
 function onViewChange(pov: { lat: number; lng: number; altitude: number }) {
   writeHash(currentView());
@@ -108,7 +112,10 @@ function selectCountry(iso: string | null) {
   state.focus = null;
   engine.select(iso);
   if (iso && isPhone()) state.menuOpen = false;
-  if (!iso) sidebar.classList.remove('expanded');
+  // Back to the world: shrink the sheet so the globe has the screen. A new country keeps the size you chose,
+  // except full screen, which drops to half so you can see where it is.
+  if (!iso) sheet.set('peek');
+  else if (sheet.get() === 'full') sheet.set('half');
   renderAll();
   writeHash(currentView());
 }
