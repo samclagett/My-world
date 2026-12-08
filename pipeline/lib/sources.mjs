@@ -645,13 +645,48 @@ async function leedsWorkbook() {
   return leedsBook;
 }
 
+/**
+ * measure 'social': how many of the 11 social thresholds each country meets (value ≥ 1 means met).
+ * measure 'biophysical': how many of the 6 planetary boundaries it crosses (value > 1 means crossed).
+ * Only countries with every indicator measured that year are counted, so a gap never looks like a shortfall.
+ * Also writes data/doughnut.json: each country's indicator values for the latest year, for the doughnut chart.
+ */
 export async function leedsDoughnut(measure) {
   const book = await leedsWorkbook();
-  {
-    for (const s of book.sheets) {
-      console.log(`  --- sheet "${s.name}"`);
-      for (const r of s.rows.slice(0, 6)) console.log(`    ${JSON.stringify(r.slice(0, 40)).slice(0, 900)}`);
+  const sheetName = measure === 'social' ? 'Social_Historical' : 'Biophysical_Historical';
+  const sheet = book.sheets.find((s) => s.name === sheetName);
+  if (!sheet?.rows.length) throw new Error(`Leeds: sheet ${sheetName} not found`);
+  const [header, ...data] = sheet.rows;
+  const iIso = header.indexOf('iso3c');
+  const iYear = header.indexOf('date');
+  if (iIso < 0 || iYear < 0) throw new Error(`Leeds: unexpected header ${JSON.stringify(header)}`);
+  const cols = header.map((h, i) => [h, i]).filter(([h, i]) => i > iYear && h);
+  const expected = measure === 'social' ? 11 : 6;
+  if (cols.length !== expected) throw new Error(`Leeds: expected ${expected} indicators in ${sheetName}, found ${cols.length}`);
+  const rows = [];
+  const indicators = {};
+  let latest = 0;
+  for (const r of data) {
+    const iso = r[iIso];
+    const year = Number(r[iYear]);
+    if (!iso || !Number.isFinite(year)) continue;
+    const vals = cols.map(([, i]) => (typeof r[i] === 'number' ? r[i] : null));
+    if (vals.every((v) => v !== null)) {
+      const count = measure === 'social' ? vals.filter((v) => v >= 1).length : vals.filter((v) => v > 1).length;
+      rows.push({ iso, year, value: count });
+    }
+    if (year >= latest) {
+      if (year > latest) { latest = year; for (const k of Object.keys(indicators)) delete indicators[k]; }
+      indicators[iso] = vals;
     }
   }
-  throw new Error(`leedsDoughnut(${measure}): parser not written yet`);
+  const complete = new Set(rows.filter((r) => r.year === latest).map((r) => r.iso)).size;
+  console.log(`  Leeds ${measure}: ${rows.length} country-years with every indicator; ${complete} countries complete in ${latest}`);
+  // The chart file: both halves together, written once both have been read.
+  const { readJson, writeJson } = await import('./util.mjs');
+  const chart = (await readJson('doughnut.json')) ?? {};
+  chart[measure] = { year: latest, indicators: cols.map(([h]) => h), values: indicators };
+  chart.source = { name: 'University of Leeds, A Good Life For All Within Planetary Boundaries (Fanning et al. 2022)', url: 'https://goodlife.leeds.ac.uk/', note: 'Values are scaled so 1 is the threshold (social) or the boundary (biophysical).' };
+  await writeJson('doughnut.json', chart);
+  return { rows, meta: { published: '2021-11', citation: 'Fanning, O’Neill, Hickel & Roux (2022), The social shortfall and ecological overshoot of nations, Nature Sustainability 5, 26–36' } };
 }

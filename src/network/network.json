@@ -1,27 +1,273 @@
 {
-  "about": "The issue network: how categories cause and affect each other. Powers the 'why' links in Phase 4 and is the bridge to Synergy in Phase 6. Nodes are W2GAFA category ids; links read 'from drives to'.",
+  "about": "The issue network: how issues cause and affect each other. Powers the 'why' links (Phase 4) and is the bridge to Synergy (Phase 6). 'links' join W2GAFA categories; 'layerLinks' join individual data layers. Links read 'from drives to'. 'sign' is the direction expected across countries (+1: both go up together, -1: one up, the other down). 'scope: global' marks effects that act on the whole planet, so no country-by-country pattern is expected.",
   "nodes": [
-    "environment", "biodiversity-oceans", "water-sanitation", "energy", "hunger-food", "natural-disasters",
-    "wars-conflict", "refugees-migration", "economics", "poverty-wealth", "demographics", "politics",
-    "human-rights", "gender-equality", "health", "education", "homelessness", "incarceration",
-    "organised-crime", "trade-flows", "environment-vs-welfare"
+    "environment",
+    "biodiversity-oceans",
+    "water-sanitation",
+    "energy",
+    "hunger-food",
+    "natural-disasters",
+    "wars-conflict",
+    "refugees-migration",
+    "economics",
+    "poverty-wealth",
+    "demographics",
+    "politics",
+    "human-rights",
+    "gender-equality",
+    "health",
+    "education",
+    "homelessness",
+    "incarceration",
+    "organised-crime",
+    "trade-flows",
+    "environment-vs-welfare"
   ],
   "links": [
-    { "from": "energy", "to": "environment", "label": "fossil energy drives CO₂ emissions" },
-    { "from": "environment", "to": "natural-disasters", "label": "warming intensifies heatwaves, floods and fires" },
-    { "from": "environment", "to": "water-sanitation", "label": "climate change worsens water stress" },
-    { "from": "water-sanitation", "to": "hunger-food", "label": "water stress reduces harvests" },
-    { "from": "hunger-food", "to": "wars-conflict", "label": "food insecurity raises conflict risk" },
-    { "from": "wars-conflict", "to": "refugees-migration", "label": "conflict forces people to flee" },
-    { "from": "wars-conflict", "to": "hunger-food", "label": "conflict disrupts food supply" },
-    { "from": "economics", "to": "energy", "label": "richer economies use more energy" },
-    { "from": "economics", "to": "health", "label": "income funds health care" },
-    { "from": "education", "to": "economics", "label": "education raises productivity" },
-    { "from": "gender-equality", "to": "demographics", "label": "girls' education lowers fertility" },
-    { "from": "poverty-wealth", "to": "homelessness", "label": "poverty drives homelessness" },
-    { "from": "politics", "to": "human-rights", "label": "democracy protects rights" },
-    { "from": "organised-crime", "to": "wars-conflict", "label": "trafficking funds armed groups" },
-    { "from": "trade-flows", "to": "biodiversity-oceans", "label": "commodity demand drives deforestation" },
-    { "from": "demographics", "to": "environment", "label": "population growth adds pressure on resources" }
+    {
+      "from": "energy",
+      "to": "environment",
+      "label": "fossil energy drives CO₂ emissions"
+    },
+    {
+      "from": "environment",
+      "to": "natural-disasters",
+      "label": "warming intensifies heatwaves, floods and fires"
+    },
+    {
+      "from": "environment",
+      "to": "water-sanitation",
+      "label": "climate change worsens water stress"
+    },
+    {
+      "from": "water-sanitation",
+      "to": "hunger-food",
+      "label": "water stress reduces harvests"
+    },
+    {
+      "from": "hunger-food",
+      "to": "wars-conflict",
+      "label": "food insecurity raises conflict risk"
+    },
+    {
+      "from": "wars-conflict",
+      "to": "refugees-migration",
+      "label": "conflict forces people to flee"
+    },
+    {
+      "from": "wars-conflict",
+      "to": "hunger-food",
+      "label": "conflict disrupts food supply"
+    },
+    {
+      "from": "economics",
+      "to": "energy",
+      "label": "richer economies use more energy"
+    },
+    {
+      "from": "economics",
+      "to": "health",
+      "label": "income funds health care"
+    },
+    {
+      "from": "education",
+      "to": "economics",
+      "label": "education raises productivity"
+    },
+    {
+      "from": "gender-equality",
+      "to": "demographics",
+      "label": "girls' education lowers fertility"
+    },
+    {
+      "from": "poverty-wealth",
+      "to": "homelessness",
+      "label": "poverty drives homelessness"
+    },
+    {
+      "from": "politics",
+      "to": "human-rights",
+      "label": "democracy protects rights"
+    },
+    {
+      "from": "organised-crime",
+      "to": "wars-conflict",
+      "label": "trafficking funds armed groups"
+    },
+    {
+      "from": "trade-flows",
+      "to": "biodiversity-oceans",
+      "label": "commodity demand drives deforestation"
+    },
+    {
+      "from": "demographics",
+      "to": "environment",
+      "label": "population growth adds pressure on resources"
+    }
+  ],
+  "layerLinks": [
+    {
+      "from": "gdp-per-capita",
+      "to": "co2-per-capita",
+      "sign": 1,
+      "label": "Richer countries burn more fossil fuel per person"
+    },
+    {
+      "from": "energy-per-person",
+      "to": "co2-per-capita",
+      "sign": 1,
+      "label": "Most energy still comes from fossil fuels"
+    },
+    {
+      "from": "renewable-electricity",
+      "to": "co2-per-capita",
+      "sign": -1,
+      "label": "Clean power cuts emissions from electricity"
+    },
+    {
+      "from": "co2-per-capita",
+      "to": "temperature-anomaly",
+      "sign": 1,
+      "label": "CO₂ from every country warms the whole planet",
+      "scope": "global"
+    },
+    {
+      "from": "gdp-per-capita",
+      "to": "life-expectancy",
+      "sign": 1,
+      "label": "Income pays for food, clean water and health care"
+    },
+    {
+      "from": "gdp-per-capita",
+      "to": "child-mortality",
+      "sign": -1,
+      "label": "Richer countries lose far fewer young children"
+    },
+    {
+      "from": "electricity-access",
+      "to": "child-mortality",
+      "sign": -1,
+      "label": "Electricity powers clinics, vaccine fridges and clean cooking"
+    },
+    {
+      "from": "safe-drinking-water",
+      "to": "child-mortality",
+      "sign": -1,
+      "label": "Unsafe water spreads diarrhoea, a leading killer of young children"
+    },
+    {
+      "from": "safe-sanitation",
+      "to": "child-stunting",
+      "sign": -1,
+      "label": "Poor sanitation causes repeated infections that stunt growth"
+    },
+    {
+      "from": "undernourishment",
+      "to": "child-stunting",
+      "sign": 1,
+      "label": "Too little food stunts children’s growth"
+    },
+    {
+      "from": "undernourishment",
+      "to": "life-expectancy",
+      "sign": -1,
+      "label": "Hunger shortens lives"
+    },
+    {
+      "from": "extreme-poverty",
+      "to": "undernourishment",
+      "sign": 1,
+      "label": "Poverty means people can’t afford enough food"
+    },
+    {
+      "from": "water-stress",
+      "to": "undernourishment",
+      "sign": 1,
+      "label": "Water stress reduces harvests (though imports can make up for it)"
+    },
+    {
+      "from": "conflict-deaths",
+      "to": "undernourishment",
+      "sign": 1,
+      "label": "Conflict disrupts farming and food supply"
+    },
+    {
+      "from": "conflict-deaths",
+      "to": "refugees-origin",
+      "sign": 1,
+      "label": "Conflict forces people to flee"
+    },
+    {
+      "from": "income-inequality",
+      "to": "homicide-rate",
+      "sign": 1,
+      "label": "Unequal societies tend to have more violent crime"
+    },
+    {
+      "from": "school-completion",
+      "to": "fertility-rate",
+      "sign": -1,
+      "label": "Girls who stay in school have fewer children, later"
+    },
+    {
+      "from": "women-in-work",
+      "to": "fertility-rate",
+      "sign": -1,
+      "label": "Women in paid work tend to have fewer children"
+    },
+    {
+      "from": "fertility-rate",
+      "to": "median-age",
+      "sign": -1,
+      "label": "High birth rates keep populations young"
+    },
+    {
+      "from": "school-completion",
+      "to": "maternal-mortality",
+      "sign": -1,
+      "label": "Educated mothers are more likely to give birth with skilled care"
+    },
+    {
+      "from": "electricity-access",
+      "to": "school-completion",
+      "sign": 1,
+      "label": "Light and power help children study and schools run"
+    },
+    {
+      "from": "adult-literacy",
+      "to": "gdp-per-capita",
+      "sign": 1,
+      "label": "Education raises productivity and incomes"
+    },
+    {
+      "from": "corruption-perceptions",
+      "to": "gdp-per-capita",
+      "sign": 1,
+      "label": "Cleaner government goes with higher incomes"
+    },
+    {
+      "from": "electoral-democracy",
+      "to": "human-rights-index",
+      "sign": 1,
+      "label": "Democracy protects rights"
+    },
+    {
+      "from": "electoral-democracy",
+      "to": "corruption-perceptions",
+      "sign": 1,
+      "label": "Free elections and a free press hold officials to account"
+    },
+    {
+      "from": "urban-population",
+      "to": "gdp-per-capita",
+      "sign": 1,
+      "label": "Cities concentrate jobs and trade"
+    },
+    {
+      "from": "forest-cover",
+      "to": "red-list-index",
+      "sign": 1,
+      "label": "Forests are home to most land species"
+    }
   ]
 }
