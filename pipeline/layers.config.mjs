@@ -3,7 +3,7 @@
 // Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990),
 // refreshDays (slow sources: skip while the last good fetch is younger than this).
 // Flow layers (kind: 'flows') are amounts moving between countries, drawn as animated arcs.
-import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows } from './lib/sources.mjs';
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -348,6 +348,34 @@ export default [
     fetch: () => comtradeFlows('12'),
     refreshDays: 25,
     notes: 'Imports of HS chapter 12 (oil seeds: mostly soybeans, also rapeseed and others), as reported by the importing country.',
+  },
+  // Commodity → deforestation (Trase). Large downloads (~1 GB in all), so only every 25 days.
+  {
+    id: 'deforestation-soy-beef',
+    kind: 'flows',
+    unit: 'hectares',
+    source: { name: 'Trase (Stockholm Environment Institute and Global Canopy)', url: 'https://trase.earth/open-data', licence: 'CC BY 4.0' },
+    fetch: () => traseDeforestationFlows({
+      'brazil-soy': 'soy_deforestation_5_year_total_exposure',
+      // Argentina soy is left out: Trase's data for it stops in 2019, which would cut every later year.
+      'brazil-beef': 'cattle_deforestation_5_year_total_exposure',
+    }),
+    refreshDays: 25,
+    maxYear: lastFullYear,
+    notes: 'Deforestation exposure (5-year total) of soy and beef exports from Brazil, by importing country. Each shipment carries a share of the recent forest clearing for soy fields or cattle pasture in the places it was sourced from.',
+  },
+  {
+    id: 'deforestation-palm-pulp',
+    kind: 'flows',
+    unit: 'hectares',
+    source: { name: 'Trase (Stockholm Environment Institute and Global Canopy)', url: 'https://trase.earth/open-data', licence: 'CC BY 4.0' },
+    fetch: () => traseDeforestationFlows({
+      'indonesia-palm-oil': 'palm_oil_deforestation_10_year_total_exposure',
+      'indonesia-wood-pulp': 'wood_pulp_deforestation_10_year_total_exposure',
+    }),
+    refreshDays: 25,
+    maxYear: lastFullYear,
+    notes: 'Deforestation exposure (10-year total) of palm oil and paper pulp exports from Indonesia, by importing country.',
   },
   // ---------- Live events: points on the map, refreshed every 6 hours by refresh-events.yml ----------
   {

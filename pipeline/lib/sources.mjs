@@ -486,3 +486,136 @@ export async function comtradeFlows(chapter) {
   const { year, byChapter, importers } = await comtradeCache;
   return { flows: byChapter.get(chapter) ?? [], meta: { published: null, citation: `UN Comtrade, ${year} imports as reported by the ${importers} biggest importing countries` } };
 }
+
+/** ISO 2-letter → 3-letter country codes, from UN Comtrade's reference lists (no key). */
+let iso2Map = null;
+export function iso2to3() {
+  iso2Map ??= (async () => {
+    const map = new Map();
+    for (const file of ['Reporters.json', 'partnerAreas.json']) {
+      try {
+        const json = await fetchJson(`${COMTRADE}/files/v1/app/reference/${file}`);
+        for (const r of json.results ?? []) {
+          const keys = Object.keys(r);
+          const a2 = r[keys.find((k) => /isoalpha2$/i.test(k))];
+          const a3 = r[keys.find((k) => /isoalpha3$/i.test(k))];
+          if (/^[A-Z]{2}$/.test(a2 ?? '') && /^[A-Z]{3}$/.test(a3 ?? '') && !map.has(a2)) map.set(a2, a3);
+        }
+      } catch (err) {
+        console.warn(`  ISO codes ${file}: ${err.message}`);
+      }
+    }
+    if (map.size < 150) throw new Error(`only ${map.size} ISO2 codes`);
+    map.set('XK', 'KOS');
+    return map;
+  })();
+  iso2Map.catch(() => { iso2Map = null; });
+  return iso2Map;
+}
+
+/** One CSV line → cells (handles quotes, and empty unquoted cells as Trase writes them). */
+function csvCells(line) {
+  const out = [];
+  let i = 0;
+  while (i <= line.length) {
+    if (line[i] === '"') {
+      let v = '';
+      i++;
+      while (i < line.length) {
+        if (line[i] === '"') { if (line[i + 1] === '"') { v += '"'; i += 2; continue; } i++; break; }
+        v += line[i++];
+      }
+      out.push(v);
+      i++; // the comma
+    } else {
+      const j = line.indexOf(',', i);
+      const end = j < 0 ? line.length : j;
+      out.push(line.slice(i, end));
+      i = end + 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Trase (Stockholm Environment Institute and Global Canopy): commodity supply chains traced from where they're
+ * grown to the country they're shipped to, with the deforestation each trade flow is exposed to.
+ * Free open data (CC BY 4.0), no key. Each dataset is one zipped CSV (up to ~2 GB unzipped), read as a stream.
+ * Flows: producing country → importing country, value = hectares of commodity-driven deforestation exposure.
+ * Trase measures it over different windows per commodity (soy and beef: 5 years; palm oil and pulp: 10),
+ * so a layer only combines datasets that share a window.
+ */
+const TRASE_DEST = ['country_of_first_import_trase_id', 'country_of_destination_trase_id'];
+const TRASE_FROM = ['country_of_production_trase_id', 'country_of_wood_production_trase_id'];
+
+export async function traseDeforestationFlows(datasets) {
+  const { downloadToFile, zipEntries, entryLines } = await import('./zip.mjs');
+  const { unlink } = await import('node:fs/promises');
+  const iso3 = await iso2to3();
+  const flows = new Map(); // "from|to|year" → hectares
+  const used = [];
+  const yearsBySlug = [];
+  for (const [slug, column] of Object.entries(datasets)) {
+    const years = new Set();
+    const file = `/tmp/trase-${slug}.zip`;
+    try {
+      const page = await fetchText(`https://trase.earth/open-data/datasets/supply-chains-${slug}`, { headers: { 'user-agent': 'Mozilla/5.0' } });
+      const url = page.match(/https:\/\/resources\.trase\.earth\/[^"'\s]+\.zip/)?.[0];
+      if (!url) throw new Error('no download link on the dataset page');
+      const bytes = await downloadToFile(url, file);
+      const csv = (await zipEntries(file)).find((e) => e.name.toLowerCase().endsWith('.csv'));
+      if (!csv) throw new Error('no CSV in the zip');
+      let header = null;
+      let iYear, iFrom, iTo, iDef;
+      let rows = 0;
+      for await (const line of entryLines(file, csv)) {
+        if (!line) continue;
+        const cells = csvCells(line);
+        if (!header) {
+          header = cells;
+          iYear = header.indexOf('year');
+          iFrom = header.findIndex((h) => TRASE_FROM.includes(h));
+          iTo = header.findIndex((h) => TRASE_DEST.includes(h));
+          iDef = header.indexOf(column);
+          if ([iYear, iFrom, iTo, iDef].some((i) => i < 0)) throw new Error(`missing columns in ${header.join(', ').slice(0, 400)}`);
+          console.log(`  ${slug}: ${Math.round(bytes / 1e6)} MB, ${header[iFrom]} → ${header[iTo]}, "${column}"`);
+          continue;
+        }
+        rows++;
+        const v = Number(cells[iDef]);
+        if (!(v > 0)) continue;
+        const from = iso3.get(cells[iFrom]);
+        const to = iso3.get(cells[iTo]);
+        if (!from || !to || from === to) continue;
+        const key = `${from}|${to}|${cells[iYear]}`;
+        flows.set(key, (flows.get(key) ?? 0) + v);
+        years.add(Number(cells[iYear]));
+      }
+      console.log(`  ${slug}: ${rows} rows, years ${Math.min(...years)}–${Math.max(...years)}`);
+      used.push(slug);
+      yearsBySlug.push(years);
+    } catch (err) {
+      console.warn(`  Trase ${slug} failed: ${err.message}`);
+    } finally {
+      await unlink(file).catch(() => {});
+    }
+  }
+  if (used.length < Object.keys(datasets).length) throw new Error('Trase: a dataset failed, keeping the previous file');
+  // Only years every dataset covers, so a commodity dropping out of the data never looks like a real fall.
+  const common = [...yearsBySlug[0]].filter((y) => yearsBySlug.every((s) => s.has(y)));
+  console.log(`  years covered by every dataset: ${common.sort().join(', ')}`);
+  const list = [...flows]
+    .map(([k, value]) => {
+      const [from, to, year] = k.split('|');
+      return { from, to, year: Number(year), value };
+    })
+    .filter((f) => common.includes(f.year));
+  // Each country's own number: the deforestation embedded in what it imports.
+  const totals = new Map();
+  for (const f of list) totals.set(`${f.to}|${f.year}`, (totals.get(`${f.to}|${f.year}`) ?? 0) + f.value);
+  return {
+    flows: list,
+    totals: [...totals].map(([k, value]) => { const [iso, year] = k.split('|'); return { iso, year: Number(year), value }; }),
+    meta: { published: null, citation: `Trase (SEI and Global Canopy): ${used.join(', ').replace(/-/g, ' ')}` },
+  };
+}
