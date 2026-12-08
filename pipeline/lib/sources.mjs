@@ -619,3 +619,39 @@ export async function traseDeforestationFlows(datasets) {
     meta: { published: null, citation: `Trase (SEI and Global Canopy): ${used.join(', ').replace(/-/g, ' ')}` },
   };
 }
+
+/**
+ * "A good life for all within planetary boundaries" (University of Leeds): Fanning, O'Neill, Hickel & Roux (2022),
+ * "The social shortfall and ecological overshoot of nations", Nature Sustainability 5, 26–36.
+ * Doughnut-economics data per country and year (1992–2015): how many of 11 social thresholds each country
+ * achieves and how many of 6 planetary boundaries its resource use transgresses (scaled to its population).
+ * Free supplementary data (Excel), no key. https://goodlife.leeds.ac.uk/download-data/
+ */
+const LEEDS_URL = 'https://goodlife.leeds.ac.uk/wp-content/uploads/sites/20/2021/11/SocialShortfallAndEcologicalOvershoot_SupplementaryData.xlsx';
+let leedsBook = null;
+async function leedsWorkbook() {
+  if (!leedsBook) {
+    leedsBook = (async () => {
+      const { downloadToFile } = await import('./zip.mjs');
+      const { readXlsx } = await import('./xlsx.mjs');
+      const file = '/tmp/leeds-goodlife.xlsx';
+      const bytes = await downloadToFile(LEEDS_URL, file, { timeoutMs: 180_000 });
+      const book = await readXlsx(file);
+      console.log(`  Leeds workbook: ${Math.round(bytes / 1e3)} kB, sheets: ${book.sheets.map((s) => `${s.name} (${s.rows.length} rows)`).join('; ')}`);
+      return book;
+    })();
+    leedsBook.catch(() => { leedsBook = null; });
+  }
+  return leedsBook;
+}
+
+export async function leedsDoughnut(measure) {
+  const book = await leedsWorkbook();
+  {
+    for (const s of book.sheets) {
+      console.log(`  --- sheet "${s.name}"`);
+      for (const r of s.rows.slice(0, 6)) console.log(`    ${JSON.stringify(r.slice(0, 40)).slice(0, 900)}`);
+    }
+  }
+  throw new Error(`leedsDoughnut(${measure}): parser not written yet`);
+}

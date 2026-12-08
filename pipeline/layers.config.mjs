@@ -3,7 +3,7 @@
 // Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990),
 // refreshDays (slow sources: skip while the last good fetch is younger than this).
 // Flow layers (kind: 'flows') are amounts moving between countries, drawn as animated arcs.
-import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows } from './lib/sources.mjs';
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows, leedsDoughnut } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -376,6 +376,23 @@ export default [
     refreshDays: 25,
     maxYear: lastFullYear,
     notes: 'Deforestation exposure (10-year total) of palm oil and paper pulp exports from Indonesia, by importing country.',
+  },
+  // ---------- Environment vs human welfare (doughnut economics) ----------
+  {
+    id: 'social-thresholds',
+    unit: 'of 11 social thresholds met',
+    source: { name: 'University of Leeds, A Good Life For All Within Planetary Boundaries (Fanning et al. 2022, Nature Sustainability)', url: 'https://goodlife.leeds.ac.uk/', licence: 'Free to use with attribution (academic supplementary data)' },
+    fetch: () => leedsDoughnut('social'),
+    refreshDays: 60,
+    notes: 'How many of 11 basic social needs a country meets (life satisfaction, healthy life, nutrition, sanitation, income, energy access, education, social support, democratic quality, equality, employment).',
+  },
+  {
+    id: 'planetary-boundaries',
+    unit: 'of 6 planetary boundaries crossed',
+    source: { name: 'University of Leeds, A Good Life For All Within Planetary Boundaries (Fanning et al. 2022, Nature Sustainability)', url: 'https://goodlife.leeds.ac.uk/', licence: 'Free to use with attribution (academic supplementary data)' },
+    fetch: () => leedsDoughnut('biophysical'),
+    refreshDays: 60,
+    notes: 'How many of 6 planetary boundaries a country crosses, scaled to its share of the world population (CO₂ emissions, phosphorus, nitrogen, land use, ecological footprint, material footprint).',
   },
   // ---------- Live events: points on the map, refreshed every 6 hours by refresh-events.yml ----------
   {
