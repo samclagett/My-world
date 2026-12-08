@@ -20,3 +20,9 @@ The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9
 - The repo is `samclagett/My-world` (capital M). Vite `base` is `./` so the site works at any path.
 - No Supabase for now: Sam's free Supabase project slots are full. Saved views use `LocalViewStore`; a future
   store must implement `ViewStore` in `src/features/saved-views/types.ts`.
+- Phase 4 (understanding): `data/insights.json` (built by `pipeline/build-insights.mjs` at the end of every
+  run) holds each country-level layer's latest value and a ~2000 baseline; compare, progress and why links
+  read only that file. Why links come from `layerLinks` in `src/network/network.json` (sign = expected
+  direction across countries; checked live with a rank correlation). Progress/planet tabs draw stand-in
+  layers on the globe (`progressLayer`, `planetLayer`); threads use `engine.setThreads`.
+- Doughnut data: University of Leeds xlsx (read by `pipeline/lib/xlsx.mjs`), also writes `data/doughnut.json`.

@@ -96,7 +96,7 @@ export function setupSheet(host: HTMLElement, onHeight: (px: number) => void): S
     let next: SheetState;
     if (Math.abs(velocity) > 0.5) next = ORDER[Math.max(0, Math.min(2, ORDER.indexOf(state) + (velocity < 0 ? 1 : -1)))];
     else {
-      const sizes = { peek: 150, half: innerHeight * 0.48, full: innerHeight - 80 };
+      const sizes = { peek: 186, half: innerHeight * 0.48, full: innerHeight - 80 };
       next = ORDER.reduce((a, b) => (Math.abs(sizes[b] - h) < Math.abs(sizes[a] - h) ? b : a));
     }
     apply(next);

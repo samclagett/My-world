@@ -5,6 +5,10 @@ export interface ViewState {
   pov: { lat: number; lng: number; altitude: number };
   /** Year on the time slider; null or missing means the latest data. */
   year?: number | null;
+  /** Sidebar tab: 'layers' (default), 'progress' or 'planet'. */
+  view?: 'layers' | 'progress' | 'planet';
+  /** Compare mode: the second country. */
+  compare?: string | null;
 }
 
 export interface SavedView {

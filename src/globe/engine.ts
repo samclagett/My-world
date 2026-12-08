@@ -26,6 +26,9 @@ interface ArcDatum {
   startLat: number; startLng: number; endLat: number; endLng: number;
   color: string | string[]; stroke: number | null; dash: number; gap: number; initGap: number; time: number; alt: number;
 }
+/** A glowing thread between two places (why links, compare mode). Not a data flow: no size, just a connection. */
+export interface Thread { from: string; to: string; color: string }
+
 interface LabelDatum { iso: string; lat: number; lng: number; text: string; size: number; color: string; alt: number }
 
 /** Which style each layer actually gets, after resolving clashes (only one layer can colour countries). */
@@ -54,6 +57,9 @@ export class GlobeEngine {
   private layers: LoadedLayer[] = [];
   private styles = new Map<string, RenderStyle>();
   private selected: string | null = null;
+  /** The second country in compare mode. */
+  private compare: string | null = null;
+  private threads: Thread[] = [];
   private hovered: string | null = null;
   private quality: Quality = 'high';
   private bloom: UnrealBloomPass | null = null;
@@ -88,7 +94,10 @@ export class GlobeEngine {
     g.polygonGeoJsonGeometry('geometry')
       .polygonCapColor((d) => this.capColor(d as CountryFeature))
       .polygonSideColor((d) => this.sideColor(d as CountryFeature))
-      .polygonStrokeColor((d) => ((d as CountryFeature).properties.iso === this.selected ? THEME.countryStrokeSelected : THEME.countryStroke))
+      .polygonStrokeColor((d) => {
+        const iso = (d as CountryFeature).properties.iso;
+        return iso === this.selected || iso === this.compare ? THEME.countryStrokeSelected : THEME.countryStroke;
+      })
       .polygonAltitude((d) => this.polygonAlt(d as CountryFeature))
       .polygonsTransitionDuration(900)
       .onPolygonClick((d) => this.events.onCountryClick((d as CountryFeature).properties.iso))
@@ -138,7 +147,11 @@ export class GlobeEngine {
       .arcDashAnimateTime('time')
       .arcsTransitionDuration(0)
       .arcLabel((d: object) => (d as ArcDatum).text)
-      .onArcClick((d: object) => this.events.onCountryClick((d as ArcDatum).from));
+      .onArcClick((d: object) => {
+        const a = d as ArcDatum;
+        // A thread leads somewhere: tapping it goes to the far end. A flow arc goes to where it starts.
+        this.events.onCountryClick(a.layerId === 'thread' ? a.to : a.from);
+      });
 
     g.onGlobeClick(() => this.events.onBackgroundClick());
     g.onZoom((pov) => {
@@ -172,6 +185,8 @@ export class GlobeEngine {
   }
 
   country(iso: string): Place | undefined { return this.places.get(iso); }
+  /** Every country and territory. */
+  allPlaces(): Place[] { return [...this.places.values()]; }
   /** Country shapes (for hit-testing). */
   allShapes() { return this.countries; }
 
@@ -226,6 +241,19 @@ export class GlobeEngine {
       const c = this.places.get(iso);
       if (c) this.flyTo(c.lat, c.lng);
     }
+  }
+
+  /** The second country in compare mode (outlined like the selected one), or null. */
+  setCompare(iso: string | null) {
+    this.compare = iso;
+    this.refreshPolygons();
+    this.renderLabels();
+  }
+
+  /** Glowing threads between places, drawn over any flows. Replaces the previous threads. */
+  setThreads(threads: Thread[]) {
+    this.threads = threads;
+    this.renderArcs();
   }
 
   flyTo(lat: number, lng: number, altitude?: number, ms = 1400) {
@@ -314,8 +342,8 @@ export class GlobeEngine {
   private capColor(f: CountryFeature): string {
     const iso = f.properties.iso;
     const owner = this.polygonOwner();
-    const lift = iso === this.selected ? 0.25 : iso === this.hovered ? 0.15 : 0;
-    if (!owner) return iso === this.selected ? 'rgba(120, 200, 255, 0.45)' : iso === this.hovered ? THEME.countryCapHover : THEME.countryCapIdle;
+    const lift = iso === this.selected || iso === this.compare ? 0.25 : iso === this.hovered ? 0.15 : 0;
+    if (!owner) return iso === this.selected || iso === this.compare ? 'rgba(120, 200, 255, 0.45)' : iso === this.hovered ? THEME.countryCapHover : THEME.countryCapIdle;
     const v = this.value(owner, iso);
     if (v === undefined) return THEME.noData;
     return lift ? brighten(owner.color(v), lift) : owner.color(v);
@@ -331,7 +359,7 @@ export class GlobeEngine {
   private polygonAlt(f: CountryFeature): number {
     const iso = f.properties.iso;
     const owner = this.polygonOwner();
-    const base = iso === this.selected ? 0.014 : 0.006;
+    const base = iso === this.selected || iso === this.compare ? 0.014 : 0.006;
     if (!owner || this.styles.get(owner.def.id) !== 'extruded') return base;
     const v = this.value(owner, iso);
     if (v === undefined) return base;
@@ -478,6 +506,27 @@ export class GlobeEngine {
         });
       }
     });
+    // Threads: a soft glowing line with a bright spark running along it.
+    for (const th of this.threads.slice(0, high ? 24 : 12)) {
+      const a = this.places.get(th.from);
+      const b = this.places.get(th.to);
+      if (!a || !b || a === b) continue;
+      const dist = greatCircleDeg(a.lat, a.lng, b.lat, b.lng);
+      const base = {
+        from: th.from, to: th.to, value: 0, layerId: 'thread', text: `${a.name} ↔ ${b.name}`,
+        startLat: a.lat, startLng: a.lng, endLat: b.lat, endLng: b.lng, alt: Math.min(0.45, 0.08 + dist / 380),
+      };
+      arcs.push({ ...base, color: [withAlpha(th.color, 0.45), withAlpha(th.color, 0.85)], stroke: high ? 0.3 : 0.25, dash: 1, gap: 0, initGap: 0, time: 0 });
+      arcs.push({
+        ...base,
+        color: [withAlpha(brighten(th.color, 0.3), 0.2), brighten(th.color, 0.6)],
+        stroke: high ? 0.75 : 0.55,
+        dash: 0.14,
+        gap: 0.86,
+        initGap: hash01(th.from + th.to),
+        time: still ? 0 : 1800 + dist * 20,
+      });
+    }
     this.globe.arcsData(arcs);
   }
 
@@ -520,8 +569,9 @@ export class GlobeEngine {
         });
       }
     }
-    if (this.selected && !seen.has(this.selected)) {
-      const c = this.places.get(this.selected);
+    for (const iso of [this.selected, this.compare]) {
+      if (!iso || seen.has(iso)) continue;
+      const c = this.places.get(iso);
       if (c) labels.push({ iso: c.iso, lat: c.lat, lng: c.lng, text: c.name, size: 1.8, color: '#ffffff', alt: 0.02 + this.labelLift(c) });
     }
     this.globe.labelsData(labels);

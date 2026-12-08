@@ -7,7 +7,25 @@ import { formatPercent } from '../layers/format';
 import { sparkline } from './sparkline';
 import { esc } from './dom';
 
+export type View = 'layers' | 'progress' | 'planet';
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'layers', label: 'Layers' },
+  { id: 'progress', label: 'Progress' },
+  { id: 'planet', label: 'Planet vs people' },
+];
+
 export interface SidebarProps {
+  /** Which tab is open. */
+  view: View;
+  onView: (v: View) => void;
+  /** Body for the Progress and Planet tabs, and for compare mode (replaces the layer cards). */
+  body?: string;
+  /** Extra cards after the layer cards (the why links). */
+  extra?: string;
+  /** Compare mode: the second country (or 'picking' while waiting for it). */
+  compare?: Place | 'picking' | null;
+  /** Buttons and links inside the panel with data-action="…". */
+  onAction: (action: string, el: HTMLElement) => void;
   layers: LoadedLayer[]; // bottom first, top last
   inactive: LayerDefinition[];
   country: Place | null;
@@ -24,8 +42,20 @@ export interface SidebarProps {
 export function renderSidebar(host: HTMLElement, p: SidebarProps) {
   const top = [...p.layers].reverse();
   host.classList.toggle('has-country', !!p.country);
+  host.dataset.view = p.country && p.compare && p.compare !== 'picking' ? 'compare' : p.view;
+  const tabs = `<nav class="seg tabs" aria-label="Views">${VIEWS.map((v) => `<button data-view="${v.id}" class="${v.id === p.view ? 'on' : ''}">${v.label}</button>`).join('')}</nav>`;
+  const stripHtml = p.view === 'layers' ? strip(top, p.country?.iso ?? null, p) : '';
 
-  if (!p.country) {
+  if (p.country && p.compare && p.compare !== 'picking') {
+    host.innerHTML = `
+      <div class="grabber" aria-hidden="true"></div>
+      <header class="panel-head">
+        <div><p class="eyebrow">Compare</p><h2>${esc(p.country.name)} <span class="vs">vs</span> ${esc(p.compare.name)}</h2></div>
+        <div class="head-btns"><button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
+        <button class="icon-btn" data-action="compare-close" aria-label="Stop comparing">✕</button></div>
+      </header>
+      <div class="panel-body">${p.body ?? ''}</div>`;
+  } else if (!p.country) {
     host.innerHTML = `
       <div class="grabber" aria-hidden="true"></div>
       <header class="panel-head">
@@ -33,9 +63,10 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
         <p class="muted">Tap a country, or zoom in, to see its numbers.</p></div>
         <button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
       </header>
-      ${strip(top, null, p)}
+      ${tabs}
+      ${stripHtml}
       <div class="panel-body">
-        ${top.length ? top.map((l) => worldCard(l, p)).join('') : `<div class="empty"><p>No layers on.</p><button class="btn open-menu">Choose layers</button></div>`}
+        ${p.body ?? (top.length ? top.map((l) => worldCard(l, p)).join('') + (p.extra ?? '') : `<div class="empty"><p>No layers on.</p><button class="btn open-menu">Choose layers</button></div>`)}
       </div>`;
   } else {
     const c = p.country;
@@ -43,13 +74,17 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
       <div class="grabber" aria-hidden="true"></div>
       <header class="panel-head">
         <div><p class="eyebrow">${p.mode === 'focus' ? 'In view' : esc(c.region || c.continent)}</p><h2>${esc(c.name)}</h2></div>
-        <div class="head-btns"><button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
+        <div class="head-btns">
+        ${p.mode === 'selected' && p.compare !== 'picking' ? '<button class="btn-mini" data-action="compare-start" aria-label="Compare with another country" title="Compare with another country">⇄ <span>Compare</span></button>' : ''}
+        <button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
         ${p.mode === 'selected' ? '<button class="icon-btn close-country" aria-label="Back to world view">✕</button>' : ''}</div>
       </header>
-      ${strip(top, c.iso, p)}
+      ${tabs}
+      ${stripHtml}
       <div class="panel-body">
-        ${top.map((l) => countryCard(l, c.iso, p)).join('')}
-        ${p.inactive.length ? `<div class="more"><p class="eyebrow">Add a layer</p>${p.inactive.map((l) => `<button class="chip add-layer" data-id="${esc(l.id)}">+ ${esc(l.shortName)}</button>`).join('')}</div>` : ''}
+        ${p.body ?? `${top.map((l) => countryCard(l, c.iso, p)).join('')}
+        ${p.extra ?? ''}
+        ${p.inactive.length ? `<div class="more"><p class="eyebrow">Add a layer</p>${p.inactive.map((l) => `<button class="chip add-layer" data-id="${esc(l.id)}">+ ${esc(l.shortName)}</button>`).join('')}</div>` : ''}`}
       </div>`;
   }
 
@@ -60,6 +95,10 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
   host.querySelector('.close-country')?.addEventListener('click', p.onClose);
   host.querySelector('.open-menu')?.addEventListener('click', p.onOpenMenu);
   host.querySelectorAll<HTMLButtonElement>('.add-layer').forEach((b) => b.addEventListener('click', () => p.onAddLayer(b.dataset.id!)));
+  host.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.addEventListener('click', () => p.onView(b.dataset.view as View)));
+  host.querySelectorAll<HTMLElement>('[data-action]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); p.onAction(b.dataset.action!, b); }),
+  );
 }
 
 function worldCard(l: LoadedLayer, p: SidebarProps): string {
