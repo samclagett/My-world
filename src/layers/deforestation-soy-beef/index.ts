@@ -18,5 +18,5 @@ export default defineLayer({
   labelTop: 4,
   timeSeries: true,
   yearTolerance: 0,
-  flowText: { out: 'Exports carry', in: 'Imports carry', verbOut: 'buyers', verbIn: 'sources', valueNoun: 'ha of deforestation in its imports', totalNoun: 'ha of deforestation in traded soy and beef' },
+  flowText: { out: 'Exports carry', in: 'Imports carry', verbOut: 'buyers', verbIn: 'sources', valueNoun: 'of clearing in its imports', totalNoun: 'ha of deforestation in traded soy and beef' },
 });
