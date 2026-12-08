@@ -357,12 +357,12 @@ export default [
     source: { name: 'Trase (Stockholm Environment Institute and Global Canopy)', url: 'https://trase.earth/open-data', licence: 'CC BY 4.0' },
     fetch: () => traseDeforestationFlows({
       'brazil-soy': 'soy_deforestation_5_year_total_exposure',
-      'argentina-soy': 'soy_deforestation_5_year_total_exposure',
+      // Argentina soy is left out: Trase's data for it stops in 2019, which would cut every later year.
       'brazil-beef': 'cattle_deforestation_5_year_total_exposure',
     }),
     refreshDays: 25,
     maxYear: lastFullYear,
-    notes: 'Deforestation exposure (5-year total) of soy and beef exports from Brazil and Argentina, by importing country. Each shipment carries a share of the recent forest clearing for soy fields or cattle pasture in the places it was sourced from.',
+    notes: 'Deforestation exposure (5-year total) of soy and beef exports from Brazil, by importing country. Each shipment carries a share of the recent forest clearing for soy fields or cattle pasture in the places it was sourced from.',
   },
   {
     id: 'deforestation-palm-pulp',

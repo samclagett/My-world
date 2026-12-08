@@ -7,7 +7,7 @@ export default defineLayer({
   shortName: 'Soy & beef deforestation',
   category: 'trade-flows',
   description:
-    'Forest cleared for soy fields and cattle pasture in Brazil and Argentina, traced to the countries that import the soy and beef. Each arc is the hectares of recent clearing (5-year total) linked to that trade. Tap a country to see where its imports come from.',
+    'Forest cleared for soy fields and cattle pasture in Brazil, traced to the countries that import the soy and beef. Each arc is the hectares of recent clearing (5-year total) linked to that trade. Tap a country to see where its imports come from.',
   source: { name: 'Trase (Stockholm Environment Institute and Global Canopy)', url: 'https://trase.earth/open-data' },
   dataFile: 'layers/deforestation-soy-beef.json',
   updateFrequency: 'yearly',
