@@ -57,7 +57,7 @@ const state = {
 // ---------- Layout ----------
 const app = document.getElementById('app')!;
 const topbar = el('header', 'topbar', `
-  <div class="brand"><span class="logo"></span><span>My World</span></div>
+  <div class="brand"><img class="logo" src="./logo-mark.svg" alt="" /><span>My World</span></div>
   <div class="actions">
     <button class="btn ghost layers-btn" aria-label="Layers"><span class="layers-ico"></span> Layers <span class="count"></span></button>
     <button class="icon-btn home-btn" aria-label="Zoom out to the whole world" title="Whole world">◎</button>
