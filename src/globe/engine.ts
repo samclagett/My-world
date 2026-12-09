@@ -1,7 +1,7 @@
 // The globe engine. It knows how to draw "channels" (country colours, towers, rings, labels) and
 // merges whatever the active layers ask for. It never needs to change when a new layer is added.
 import Globe, { type GlobeInstance } from 'globe.gl';
-import { Color, MeshPhongMaterial, Vector2 } from 'three';
+import { Color, MeshPhongMaterial, SRGBColorSpace, TextureLoader, Vector2, type Texture } from 'three';
 import { rgb } from 'd3-color';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { Feature, Geometry } from 'geojson';
@@ -26,6 +26,17 @@ interface ArcDatum {
   startLat: number; startLng: number; endLat: number; endLng: number;
   color: string | string[]; stroke: number | null; dash: number; gap: number; initGap: number; time: number; alt: number;
 }
+function plainText(s: string): string {
+  return s.replace(/−/g, '-').replace(/≈/g, '~').replace(/[–—]/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080)).replace(/[^\x20-\x7E]/g, '');
+}
+
+/** A city for the zoom ladder's city level. */
+export interface City { name: string; iso: string; lat: number; lng: number; population: number; capital: boolean }
+
+function formatPop(n: number): string {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : `${Math.round(n / 1000)}k`;
+}
+
 /** A glowing thread between two places (why links, compare mode). Not a data flow: no size, just a connection. */
 export interface Thread { from: string; to: string; color: string }
 
@@ -65,6 +76,10 @@ export class GlobeEngine {
   private bloom: UnrealBloomPass | null = null;
   private idleTimer = 0;
   private events: EngineEvents;
+  private material!: MeshPhongMaterial;
+  /** 'infographic': dark stylised globe. 'realistic': NASA Blue Marble satellite image with relief. */
+  private look: 'infographic' | 'realistic' = 'infographic';
+  private textures = new Map<string, Promise<Texture>>();
 
   constructor(el: HTMLElement, events: EngineEvents, quality: Quality) {
     this.events = events;
@@ -81,13 +96,13 @@ export class GlobeEngine {
       .atmosphereAltitude(0.22)
       .showGraticules(false)
       .globeMaterial(
-        new MeshPhongMaterial({
+        (this.material = new MeshPhongMaterial({
           color: new Color(THEME.globe),
           emissive: new Color(THEME.globeEmissive),
           emissiveIntensity: 0.9,
           shininess: 12,
           transparent: false,
-        }),
+        })),
       );
 
     // Countries: the click targets, and the canvas for choropleth/extruded layers.
@@ -209,7 +224,7 @@ export class GlobeEngine {
     }
 
     // Dotted land: lovely, but thousands of little meshes. High quality only.
-    g.hexPolygonsData(q === 'high' ? this.countries : [])
+    g.hexPolygonsData(q === 'high' && this.look === 'infographic' ? this.countries : [])
       .hexPolygonResolution(3)
       .hexPolygonMargin(0.42)
       .hexPolygonUseDots(true)
@@ -217,12 +232,70 @@ export class GlobeEngine {
       .hexPolygonColor(() => THEME.landDots);
 
     g.polygonCapCurvatureResolution(q === 'high' ? 3 : 6);
+    if (this.look === 'realistic') this.applyLook();
     // Arcs are tubes: fewer segments and sides on low quality.
     g.arcCurveResolution(q === 'high' ? 64 : 28).arcCircularResolution(q === 'high' ? 6 : 3);
     this.render();
   }
 
   getQuality() { return this.quality; }
+
+  private texture(path: string): Promise<Texture> {
+    let p = this.textures.get(path);
+    if (!p) {
+      p = new TextureLoader().loadAsync(path).then((t) => { t.colorSpace = SRGBColorSpace; t.anisotropy = 4; return t; });
+      this.textures.set(path, p);
+    }
+    return p;
+  }
+
+  /** Switch between the infographic look and the realistic (satellite) look. */
+  setLook(look: 'infographic' | 'realistic', base = './') {
+    if (look === this.look) return;
+    this.look = look;
+    this.lookBase = base;
+    this.applyLook();
+    this.applyQuality(this.quality);
+  }
+
+  getLook() { return this.look; }
+  private lookBase = './';
+
+  private applyLook() {
+    const m = this.material;
+    const g = this.globe;
+    if (this.look === 'realistic') {
+      const high = this.quality === 'high';
+      this.texture(`${this.lookBase}textures/earth-blue-marble-${high ? '4k' : '2k'}.jpg`).then((t) => {
+        if (this.look !== 'realistic') return;
+        m.map = t;
+        m.color = new Color('#ffffff');
+        m.emissive = new Color('#000000');
+        m.emissiveIntensity = 0;
+        m.shininess = 6;
+        m.needsUpdate = true;
+      }).catch(() => {});
+      if (high) {
+        this.texture(`${this.lookBase}textures/earth-topology.jpg`).then((t) => {
+          if (this.look !== 'realistic') return;
+          m.bumpMap = t;
+          m.bumpScale = 3;
+          m.needsUpdate = true;
+        }).catch(() => {});
+      }
+      g.atmosphereColor('#9fd3ff').atmosphereAltitude(0.16);
+    } else {
+      m.map = null;
+      m.bumpMap = null;
+      m.color = new Color(THEME.globe);
+      m.emissive = new Color(THEME.globeEmissive);
+      m.emissiveIntensity = 0.9;
+      m.shininess = 12;
+      m.needsUpdate = true;
+      g.atmosphereColor(THEME.atmosphere).atmosphereAltitude(0.22);
+    }
+    this.refreshPolygons();
+  }
 
   /** Replace the active layers (bottom first, top last) and redraw every channel. */
   setLayers(layers: LoadedLayer[]) {
@@ -259,8 +332,9 @@ export class GlobeEngine {
 
   flyTo(lat: number, lng: number, altitude?: number, ms = 1400) {
     const current = this.globe.pointOfView();
-    const alt = altitude ?? Math.min(current.altitude, 1.6);
-    this.globe.pointOfView({ lat, lng, altitude: Math.max(alt, 0.9) }, prefersReducedMotion() ? 0 : ms);
+    // Without an altitude, don't fly in closer than a country's size.
+    const alt = altitude ?? Math.max(0.9, Math.min(current.altitude, 1.6));
+    this.globe.pointOfView({ lat, lng, altitude: Math.max(alt, 0.3) }, prefersReducedMotion() ? 0 : ms);
     this.bumpIdle(12000);
   }
 
@@ -344,7 +418,16 @@ export class GlobeEngine {
     const iso = f.properties.iso;
     const owner = this.polygonOwner();
     const lift = iso === this.selected || iso === this.compare ? 0.25 : iso === this.hovered ? 0.15 : 0;
-    if (!owner) return iso === this.selected || iso === this.compare ? 'rgba(120, 200, 255, 0.45)' : iso === this.hovered ? THEME.countryCapHover : THEME.countryCapIdle;
+    const real = this.look === 'realistic';
+    if (!owner) return iso === this.selected || iso === this.compare ? 'rgba(120, 200, 255, 0.45)' : iso === this.hovered ? THEME.countryCapHover : real ? 'rgba(0, 0, 0, 0)' : THEME.countryCapIdle;
+    if (real) {
+      // Realistic look: data colours are see-through, so the land shows underneath.
+      const rv = this.value(owner, iso);
+      const est = rv === undefined ? owner.estimates?.[iso] : undefined;
+      if (rv === undefined && !est) return 'rgba(0, 0, 0, 0)';
+      const c = owner.color(rv ?? est!.value);
+      return withAlpha(lift ? brighten(c, lift) : c, est ? 0.25 : 0.62);
+    }
     const v = this.value(owner, iso);
     if (v === undefined) {
       // A best estimate (see layers/estimates.ts) is drawn faded, so it never looks like real data.
@@ -576,7 +659,11 @@ export class GlobeEngine {
       }
     }
     const zoomed = this.zoomLabelSet();
-    this.zoomKey = zoomed.map((p) => p.iso).join(',');
+    const cities = this.citySet();
+    this.zoomKey = zoomed.map((p) => p.iso).join(',') + '|' + cities.map((c) => c.name).join(',');
+    for (const c of cities) {
+      labels.push({ iso: c.iso, lat: c.lat, lng: c.lng, text: `${c.name} ${formatPop(c.population)}`, size: c.capital ? 0.62 : 0.5, color: c.capital ? '#ffe6a8' : 'rgba(255, 236, 200, 0.85)', alt: 0.012 });
+    }
     if (zoomed.length && top && !top.data.events && !top.flows) {
       for (const c of zoomed) {
         if (seen.has(c.iso) || c.iso === this.selected || c.iso === this.compare) continue;
@@ -596,12 +683,40 @@ export class GlobeEngine {
       const c = this.places.get(iso);
       if (c) labels.push({ iso: c.iso, lat: c.lat, lng: c.lng, text: c.name, size: 1.8, color: '#ffffff', alt: 0.02 + this.labelLift(c) });
     }
+    // The label font only has plain Latin letters: "Yaoundé" would show as "Yaound?".
+    for (const l of labels) l.text = plainText(l.text);
     this.globe.labelsData(labels);
   }
 
   // ---------- Zoomed-in value labels ----------
   // Zoomed in (closer than about a continent), every country in view gets a small label with its value on the
   // top layer, so neighbours can be compared by number rather than by a slight difference in colour or height.
+
+  private cities: City[] = [];
+  /** The zoom ladder's city level: cities with their population, once zoomed in close. */
+  setCities(cities: City[]) {
+    this.cities = cities;
+    this.zoomKey = '';
+    this.renderLabels();
+  }
+
+  /** Cities in view when zoomed in close (biggest first), or none. */
+  private citySet(): City[] {
+    if (!this.cities.length) return [];
+    const pov = this.globe.pointOfView();
+    if (pov.altitude > 0.75) return [];
+    const radius = 6 + pov.altitude * 22;
+    const max = this.quality === 'high' ? 24 : 12;
+    const out: City[] = [];
+    for (const c of this.cities) {
+      if (greatCircleDeg(pov.lat, pov.lng, c.lat, c.lng) < radius) out.push(c);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  /** Below this altitude the zoom ladder is at city level (also used by the sidebar). */
+  static CITY_ALT = 0.75;
 
   private zoomTimer = 0;
   private zoomKey = '';
@@ -616,7 +731,7 @@ export class GlobeEngine {
   private scheduleZoomLabels() {
     clearTimeout(this.zoomTimer);
     this.zoomTimer = window.setTimeout(() => {
-      const key = this.zoomLabelSet().map((p) => p.iso).join(',');
+      const key = this.zoomLabelSet().map((p) => p.iso).join(',') + '|' + this.citySet().map((c) => c.name).join(',');
       if (key !== this.zoomKey) this.renderLabels();
     }, 250);
   }
@@ -635,7 +750,8 @@ export class GlobeEngine {
       const d = greatCircleDeg(pov.lat, pov.lng, p.lat, p.lng);
       if (d < radius) out.push({ p, d, size: shapeSize(f) });
     }
-    return out.sort((a, b) => b.size - a.size).slice(0, max).map((x) => x.p);
+    // At city level, fewer country labels so the cities can be read.
+    return out.sort((a, b) => b.size - a.size).slice(0, pov.altitude <= GlobeEngine.CITY_ALT ? 8 : max).map((x) => x.p);
   }
 
   /** Lift labels above extruded countries so they don't get buried. */

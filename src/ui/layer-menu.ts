@@ -5,6 +5,7 @@ import type { LayerDefinition, LoadedLayer } from '../layers/types';
 import type { QualitySetting } from '../globe/performance';
 import type { SavedView } from '../features/saved-views';
 import { el, esc } from './dom';
+import { TOURS, tourList } from '../features/tours';
 
 export interface LayerMenuProps {
   active: string[];
@@ -15,6 +16,9 @@ export interface LayerMenuProps {
   storeKind: string;
   estimates: boolean;
   zoomLabels: boolean;
+  look: 'infographic' | 'realistic';
+  onLook: (look: 'infographic' | 'realistic') => void;
+  onTour: (id: string) => void;
   onToggle: (id: string) => void;
   onQuality: (q: QualitySetting) => void;
   onSetting: (key: 'estimates' | 'zoomLabels', on: boolean) => void;
@@ -49,6 +53,14 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
       <button class="icon-btn close-menu" aria-label="Close layers">✕</button>
     </header>
     <div class="panel-body">
+      <div class="seg look-seg" role="radiogroup" aria-label="Globe look">
+        <button role="radio" aria-checked="${p.look === 'infographic'}" class="${p.look === 'infographic' ? 'on' : ''}" data-look="infographic">◐ Infographic</button>
+        <button role="radio" aria-checked="${p.look === 'realistic'}" class="${p.look === 'realistic' ? 'on' : ''}" data-look="realistic">🛰 Realistic</button>
+      </div>
+      <details class="grp sub tours-grp" data-cat="_tours"${openGroups.has('_tours') ? ' open' : ''}>
+        <summary><span class="g-name">▶ Guided tours</span><span class="g-count">${TOURS.length}</span></summary>
+        ${tourList()}
+      </details>
       <input class="menu-search" type="search" placeholder="Search ${withLayers.reduce((n, g) => n + g.layers.length, 0)} layers" value="${esc(query)}" autocomplete="off" />
       ${withLayers
         .map((g) => {
@@ -101,6 +113,8 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
   body.scrollTop = scrollTop;
   host.querySelector('.close-menu')!.addEventListener('click', p.onClose);
   host.querySelectorAll<HTMLButtonElement>('.pill').forEach((b) => b.addEventListener('click', () => p.onToggle(b.dataset.id!)));
+  host.querySelectorAll<HTMLButtonElement>('.look-seg button').forEach((b) => b.addEventListener('click', () => p.onLook(b.dataset.look as 'infographic' | 'realistic')));
+  host.querySelectorAll<HTMLButtonElement>('.tour-pick').forEach((b) => b.addEventListener('click', () => p.onTour(b.dataset.id!)));
   host.querySelectorAll<HTMLButtonElement>('.q-seg button').forEach((b) => b.addEventListener('click', () => p.onQuality(b.dataset.q as QualitySetting)));
   host.querySelectorAll<HTMLInputElement>('[data-set]').forEach((i) => i.addEventListener('change', () => p.onSetting(i.dataset.set as 'estimates' | 'zoomLabels', i.checked)));
   host.querySelectorAll<HTMLDetailsElement>('details.grp').forEach((d) =>

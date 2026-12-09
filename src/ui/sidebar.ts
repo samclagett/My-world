@@ -26,6 +26,8 @@ export interface SidebarProps {
   extra?: string;
   /** Shown above the layer cards in the world overview (your topics). */
   intro?: string;
+  /** Header for the overview (the zoom ladder's region step changes it). */
+  heading?: { eyebrow: string; title: string };
   /** A layer's detail view (replaces everything else). */
   detail?: { eyebrow: string; title: string; body: string };
   /** For the best/worst guide on each card. */
@@ -77,7 +79,7 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
     host.innerHTML = `
       <div class="grabber" aria-hidden="true"></div>
       <header class="panel-head">
-        <div><p class="eyebrow">Overview</p><h2>The world</h2>
+        <div><p class="eyebrow">${esc(p.heading?.eyebrow ?? 'Overview')}</p><h2>${esc(p.heading?.title ?? 'The world')}</h2>
         <p class="muted">Tap a country, or zoom in, to see its numbers.</p></div>
         <button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
       </header>

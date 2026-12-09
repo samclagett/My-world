@@ -8,6 +8,7 @@ const KEY = 'myworld.topics';
 
 /** The layer each topic starts with: the clearest single measure of it. */
 const HEADLINE: Partial<Record<CategoryId, string>> = {
+  now: 'now',
   environment: 'co2-per-capita',
   'biodiversity-oceans': 'red-list-index',
   'water-sanitation': 'safe-drinking-water',
