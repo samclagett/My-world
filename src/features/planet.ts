@@ -23,22 +23,22 @@ export function loadDoughnut(): Promise<DoughnutFile | null> {
 export const SOCIAL_ID = 'social-thresholds';
 export const BOUNDS_ID = 'planetary-boundaries';
 
-// ---------- The two-way colour key ----------
-// Needs met: low 0–4, middle 5–8, high 9–11. Boundaries crossed: few 0–1, some 2–3, many 4–6.
-const KEY = [
-  // boundaries: few,  some,      many
-  ['#5b6ee0', '#8a5ab8', '#ff3d5a'], // needs met: low
-  ['#3fb5a6', '#a9a46a', '#e2643a'], // middle
-  ['#4ade80', '#c9e36b', '#ff9a3d'], // high
-];
-const needClass = (met: number) => (met >= 9 ? 2 : met >= 5 ? 1 : 0);
-const boundClass = (crossed: number) => (crossed >= 4 ? 2 : crossed >= 2 ? 1 : 0);
-export const keyColor = (met: number, crossed: number) => KEY[needClass(met)][boundClass(crossed)];
-const KEY_NAMES = [
-  ['Falling short, within limits', 'Falling short, some overshoot', 'Falling short and overshooting'],
-  ['Partly meeting needs, within limits', 'Partly meeting needs, some overshoot', 'Partly meeting needs, overshooting'],
-  ['Meeting needs within limits', 'Meeting needs, some overshoot', 'Meeting needs by overshooting'],
-];
+// ---------- Four groups ----------
+// Two plain questions per country: does it meet most of its people's basic needs (6 or more of 11)?
+// And does it stay within the planet's limits (crossing 2 or fewer of 6)? That gives four groups.
+export type Group = 'goal' | 'over' | 'short' | 'both';
+const MOST_NEEDS = 6;
+const FEW_LIMITS = 2;
+export const groupOf = (met: number, crossed: number): Group =>
+  met >= MOST_NEEDS ? (crossed <= FEW_LIMITS ? 'goal' : 'over') : crossed <= FEW_LIMITS ? 'short' : 'both';
+export const GROUPS: Record<Group, { name: string; short: string; color: string; text: string }> = {
+  goal: { name: 'Good life, within the planet’s limits', short: 'The goal', color: '#4ade80', text: 'Meets most needs and stays within most limits.' },
+  over: { name: 'Good life, but overshooting', short: 'Overshooting', color: '#ff9a3d', text: 'Meets most needs, but by using far more than a fair share of the planet.' },
+  short: { name: 'Within limits, but needs unmet', short: 'Falling short', color: '#5b9ee0', text: 'Uses little of the planet, but many people lack basics like food, health or income.' },
+  both: { name: 'Falling short and overshooting', short: 'Both', color: '#ff3d5a', text: 'Crosses limits and still leaves many needs unmet.' },
+};
+const ORDER: Group[] = ['goal', 'over', 'short', 'both'];
+export const keyColor = (met: number, crossed: number) => GROUPS[groupOf(met, crossed)].color;
 
 interface Point { iso: string; met: number; crossed: number; year: number }
 
@@ -54,76 +54,75 @@ function points(ins: Insights): Point[] {
   return out;
 }
 
-// ---------- World view: the grid ----------
+/** Closest to the goal: most needs met for the fewest limits crossed. */
+const closeness = (p: Point) => p.met / 11 - p.crossed / 6;
+
+// ---------- World view ----------
 
 export function planetWorld(ins: Insights, iso: string | null, cell: string | null, countryName: (i: string) => string, defs: Map<string, LayerDefinition>): string {
   const pts = points(ins);
   if (!pts.length) return `<div class="empty"><p class="muted">The doughnut data hasn’t been fetched yet. It will appear after the next data refresh.</p></div>`;
   const year = Math.max(...pts.map((p) => p.year));
-  const best = pts.filter((p) => p.met >= 9 && p.crossed <= 1);
-  const ideal = pts.filter((p) => p.met === 11 && p.crossed === 0);
+  const by = new Map<Group, Point[]>(ORDER.map((g) => [g, []]));
+  for (const p of pts) by.get(groupOf(p.met, p.crossed))!.push(p);
+  const closest = [...pts].sort((a, b) => closeness(b) - closeness(a)).slice(0, 3);
+  const open = (ORDER as string[]).includes(cell ?? '') ? (cell as Group) : null;
   const sel = iso ? pts.find((p) => p.iso === iso) : undefined;
-  const cellPts = cell ? pts.filter((p) => `${p.crossed},${p.met}` === cell) : [];
   const src = defs.get(SOCIAL_ID)?.source;
+  const tile = (g: Group) => {
+    const list = by.get(g)!;
+    const info = GROUPS[g];
+    return `<button class="pv-tile${open === g ? ' on' : ''}${list.length ? '' : ' empty'}" style="--g:${info.color}" data-action="planet-cell" data-cell="${g}">
+      <span class="pv-n">${list.length}</span>
+      <span class="pv-name">${esc(info.name)}</span>
+      <span class="pv-text">${esc(g === 'goal' && !list.length ? 'No country yet. This is what we’re aiming for.' : info.text)}</span>
+    </button>`;
+  };
+  const openList = open
+    ? (by.get(open)!.length
+      ? `<div class="planet-cell"><p class="small muted">${esc(GROUPS[open].name)}:</p><div>${by.get(open)!.sort((a, b) => closeness(b) - closeness(a)).map((p) => `<button class="chip" data-iso="${esc(p.iso)}">${esc(countryName(p.iso))} <span class="muted">${p.met}/11 · ${p.crossed}/6</span></button>`).join('')}</div></div>`
+      : `<div class="planet-cell"><p class="small">Closest to the goal: ${closest.map((p) => `<button class="chip" data-iso="${esc(p.iso)}">${esc(countryName(p.iso))} <span class="muted">${p.met}/11 · ${p.crossed}/6</span></button>`).join('')}</p></div>`)
+    : '';
   return `<section class="card planet">
     <h3>Planet vs people <span class="muted small">${year}</span></h3>
-    <p class="desc">Each dot is a country. Up = more of its people’s basic needs met (of 11). Right = more planetary boundaries crossed (of 6), if everyone lived the same way. The goal is the top-left corner: a good life for all, within the planet’s limits.</p>
-    ${gridSvg(pts, iso, cell)}
-    <p class="small muted planet-axis">← fewer boundaries crossed · more →</p>
-    ${sel ? `<p class="planet-sel"><span class="dot" style="--cat:${keyColor(sel.met, sel.crossed)}"></span><b>${esc(countryName(sel.iso))}</b>: meets ${sel.met} of 11 needs, crosses ${sel.crossed} of 6 boundaries</p>` : ''}
-    ${cell ? `<div class="planet-cell"><p class="small muted">${cellPts.length} ${cellPts.length === 1 ? 'country' : 'countries'} meeting ${cell.split(',')[1]} needs and crossing ${cell.split(',')[0]} boundaries:</p>
-      <div>${cellPts.map((p) => `<button class="chip" data-iso="${esc(p.iso)}">${esc(countryName(p.iso))}</button>`).join('')}</div></div>` : '<p class="small muted">Tap a square to list its countries.</p>'}
-    <p class="planet-fact"><b>${ideal.length ? `${ideal.length}` : 'No'}</b> ${ideal.length === 1 ? 'country meets' : 'countries meet'} every need without crossing any boundary. ${best.length} ${best.length === 1 ? 'comes' : 'come'} close (9+ needs, 1 or no boundaries).</p>
-    ${keyTable()}
+    <p class="desc"><b>The question:</b> can a country give its people a good life without taking more than its fair share of the planet? Researchers checked each country on <b>11 basic needs</b> (enough food, health, education, income, energy…) and <b>6 planetary limits</b> (CO₂, land, fertiliser, materials…, measured per person against a fair share).</p>
+    <p class="pv-answer">${by.get('goal')!.length ? `<b>${by.get('goal')!.length}</b> of ${pts.length} countries manage both.` : `<b>No country</b> of the ${pts.length} studied manages both yet.`} Rich countries meet needs by overshooting; poorer ones stay within limits but fall short.</p>
+    <div class="pv-tiles">${ORDER.map(tile).join('')}</div>
+    ${openList || '<p class="small muted">Tap a group to list its countries. The globe is coloured the same way.</p>'}
+    ${quadrantSvg(pts, iso)}
+    ${sel ? `<p class="planet-sel"><span class="dot" style="--cat:${keyColor(sel.met, sel.crossed)}"></span><b>${esc(countryName(sel.iso))}</b>: meets ${sel.met} of 11 needs, crosses ${sel.crossed} of 6 limits</p>` : ''}
+    <p class="small muted">“Most needs” means 6 or more of 11; “within limits” means crossing 2 or fewer of 6. Tap a country for its own doughnut.</p>
     <p class="card-src show">Source: <a href="${esc(src?.url ?? 'https://goodlife.leeds.ac.uk/')}" target="_blank" rel="noopener">${esc(src?.name ?? 'University of Leeds')}</a> · ${year}</p>
   </section>
   ${liveScatter(ins, iso, defs)}`;
 }
 
-function gridSvg(pts: Point[], iso: string | null, cell: string | null): string {
-  const cols = 7, rows = 12;
-  const left = 18, top = 4, cw = 38, ch = 24;
-  const w = left + cols * cw + 2, h = top + rows * ch + 16;
-  const byCell = new Map<string, Point[]>();
-  for (const p of pts) {
-    const k = `${p.crossed},${p.met}`;
-    if (!byCell.has(k)) byCell.set(k, []);
-    byCell.get(k)!.push(p);
-  }
-  let bg = '', dots = '', hits = '';
-  for (let x = 0; x < cols; x++) {
-    for (let y = 0; y < rows; y++) {
-      const cx = left + x * cw;
-      const cy = top + (rows - 1 - y) * ch;
-      const col = keyColor(y, x);
-      const k = `${x},${y}`;
-      bg += `<rect x="${cx + 1}" y="${cy + 1}" width="${cw - 2}" height="${ch - 2}" rx="4" fill="${col}" fill-opacity="${k === cell ? 0.42 : 0.1}"${k === cell ? ` stroke="${col}" stroke-width="1.2"` : ''}/>`;
-      const list = byCell.get(k);
-      if (list?.length) {
-        // Dots packed into the square, a few per row.
-        const per = Math.max(5, Math.ceil(Math.sqrt(list.length * (cw / ch))));
-        const gap = Math.min(5.4, (cw - 6) / per);
-        const nRows = Math.ceil(list.length / per);
-        const gy = Math.min(gap, (ch - 6) / Math.max(1, nRows));
-        list.forEach((p, i) => {
-          const px = cx + 4 + gap / 2 + (i % per) * gap;
-          const py = cy + ch - 4 - gy / 2 - Math.floor(i / per) * gy;
-          const isSel = p.iso === iso;
-          dots += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${isSel ? 3.8 : 2.3}" fill="${isSel ? '#fff' : col}"${isSel ? ' class="sel"' : ''}/>`;
-        });
-        hits += `<rect class="hit" x="${cx}" y="${cy}" width="${cw}" height="${ch}" fill="transparent" data-action="planet-cell" data-cell="${k}"><title>${list.length} countries</title></rect>`;
-      }
-    }
-  }
-  const axis = Array.from({ length: cols }, (_, x) => `<text x="${left + x * cw + cw / 2}" y="${h - 3}" text-anchor="middle">${x}</text>`).join('')
-    + [0, 3, 6, 9, 11].map((y) => `<text x="${left - 5}" y="${top + (rows - 1 - y) * ch + ch / 2 + 3}" text-anchor="end">${y}</text>`).join('');
-  return `<svg class="planet-grid" viewBox="0 0 ${w} ${h}" role="img" aria-label="Countries by social needs met and planetary boundaries crossed">${bg}${dots}<g class="axis">${axis}</g>${hits}</svg>`;
-}
-
-function keyTable(): string {
-  return `<details class="planet-key"><summary>What the colours mean</summary><ul>
-    ${[2, 1, 0].flatMap((n) => [0, 1, 2].map((b) => `<li><span class="sw" style="background:${KEY[n][b]}"></span>${KEY_NAMES[n][b]}</li>`)).join('')}
-  </ul><p class="small muted">Needs met: low 0–4, middle 5–8, high 9–11 of 11. Boundaries crossed: few 0–1, some 2–3, many 4–6 of 6.</p></details>`;
+/** Every country as a dot: needs met (up) against limits crossed (right), with the four groups shaded. */
+function quadrantSvg(pts: Point[], iso: string | null): string {
+  const w = 300, h = 210, l = 24, b = 26, t = 8, r = 6;
+  const sx = (c: number) => l + ((c + 0.5) / 7) * (w - l - r);
+  const sy = (m: number) => t + (1 - (m + 0.5) / 12) * (h - t - b);
+  const midX = sx(FEW_LIMITS + 0.5), midY = sy(MOST_NEEDS - 0.5);
+  const zone = (x0: number, y0: number, x1: number, y1: number, g: Group) =>
+    `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${GROUPS[g].color}" fill-opacity=".09"${g === 'goal' ? ` stroke="${GROUPS.goal.color}" stroke-dasharray="4 3" stroke-opacity=".7"` : ''}/>`;
+  const zones = zone(l, t, midX, midY, 'goal') + zone(midX, t, w - r, midY, 'over') + zone(l, midY, midX, h - b, 'short') + zone(midX, midY, w - r, h - b, 'both');
+  // Several countries share each spot, so they're spread out a little.
+  const count = new Map<string, number>();
+  const dots = pts
+    .map((p) => {
+      const k = `${p.met},${p.crossed}`;
+      const i = count.get(k) ?? 0;
+      count.set(k, i + 1);
+      const a = i * 2.4, rr = i ? 2.6 + Math.sqrt(i) * 2.2 : 0;
+      const x = sx(p.crossed) + Math.cos(a) * rr, y = sy(p.met) + Math.sin(a) * rr * 0.7;
+      const isSel = p.iso === iso;
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isSel ? 4.5 : 2.6}" fill="${isSel ? '#fff' : keyColor(p.met, p.crossed)}"${isSel ? ' class="sel"' : ''} data-iso="${p.iso}"/>`;
+    })
+    .join('');
+  const labels = `<text x="${l + 4}" y="${t + 11}" class="ql goal">The goal</text><text x="${w - r - 4}" y="${t + 11}" text-anchor="end" class="ql">Overshooting</text><text x="${l + 4}" y="${h - b - 5}" class="ql">Falling short</text><text x="${w - r - 4}" y="${h - b - 5}" text-anchor="end" class="ql">Both</text>`;
+  const axis = [0, 2, 4, 6].map((c) => `<text x="${sx(c)}" y="${h - 12}" text-anchor="middle">${c}</text>`).join('') + [0, 6, 11].map((m) => `<text x="${l - 5}" y="${sy(m) + 3}" text-anchor="end">${m}</text>`).join('');
+  return `<svg class="planet-grid" viewBox="0 0 ${w} ${h}" role="img" aria-label="Countries by needs met and planetary limits crossed">${zones}${labels}<g class="axis">${axis}<text x="${(l + w) / 2}" y="${h - 1}" text-anchor="middle">planetary limits crossed (of 6) →</text></g>${dots}</svg>
+    <p class="small muted planet-axis">↑ basic needs met (of 11)</p>`;
 }
 
 // ---------- The same trade-off with the latest data ----------
@@ -158,8 +157,8 @@ function liveScatter(ins: Insights, iso: string | null, defs: Map<string, LayerD
   const co2Def = defs.get('co2-per-capita');
   const lifeDef = defs.get('life-expectancy');
   return `<section class="card planet">
-    <h3>Checked with the latest data <span class="muted small">${co2.latestYear}</span></h3>
-    <p class="desc">Life expectancy against CO₂ per person. Dots are coloured as in the grid above. Long, healthy lives are possible at low emissions: look for dots high up and to the left of the dashed line (about 1.6 t a person a year: the per-person CO₂ limit in the Leeds team’s 2018 study).</p>
+    <h3>The same question with newer data <span class="muted small">${co2.latestYear}</span></h3>
+    <p class="desc">Up: how long people live. Right: how much CO₂ each person emits. Countries up and to the left of the dashed line give long lives on a fair share of CO₂ (about 1.6 t a person a year). Dots use the colours above.</p>
     <svg class="planet-scatter" viewBox="0 0 ${w} ${h}" role="img" aria-label="Life expectancy against CO2 per person">
       <g class="axis">${ticksY}${ticksX}</g>
       <line x1="${fair}" x2="${fair}" y1="${t}" y2="${h - b}" class="fair"/>
@@ -192,11 +191,12 @@ export function planetCountry(iso: string, name: string, d: DoughnutFile | null,
       : '';
   return `<section class="card planet">
     <h3>${esc(name)}’s doughnut <span class="muted small">${d?.social?.year ?? ''}</span></h3>
-    ${pt ? `<p class="big" style="--accent:${keyColor(pt.met, pt.crossed)}">${pt.met}<span class="unit"> of 11 needs met</span> · ${pt.crossed}<span class="unit"> of 6 boundaries crossed</span></p>` : ''}
+    ${pt ? `<p class="big" style="--accent:${keyColor(pt.met, pt.crossed)}">${pt.met}<span class="unit"> of 11 needs met</span> · ${pt.crossed}<span class="unit"> of 6 limits crossed</span></p>
+      <p class="pv-answer" style="--g:${keyColor(pt.met, pt.crossed)}"><span class="dot" style="--cat:${keyColor(pt.met, pt.crossed)}"></span>${esc(GROUPS[groupOf(pt.met, pt.crossed)].name)}. ${esc(GROUPS[groupOf(pt.met, pt.crossed)].text)}</p>` : ''}
     ${chart || `<p class="muted">No doughnut data for ${esc(name)}.</p>`}
-    ${chart ? `<p class="desc">The green ring is the safe and just space. Red wedges inside it are needs not yet met; red wedges outside are boundaries crossed (scaled to ${esc(name)}’s share of the world’s people).</p>` : ''}
+    ${chart ? `<p class="desc">How to read it: the green ring is the target, enough for everyone without overusing the planet. Red wedges <b>inside</b> the ring are needs not yet met (the deeper, the bigger the gap). Orange wedges <b>outside</b> are limits crossed (the longer, the further over its fair share).</p>` : ''}
     ${list(d?.social?.indicators, soc, 'social') ? `<p class="prog-head">Social needs</p>${list(d?.social?.indicators, soc, 'social')}` : ''}
-    ${list(d?.biophysical?.indicators, bio, 'bio') ? `<p class="prog-head">Planetary boundaries</p>${list(d?.biophysical?.indicators, bio, 'bio')}` : ''}
+    ${list(d?.biophysical?.indicators, bio, 'bio') ? `<p class="prog-head">Planetary limits (fair share per person)</p>${list(d?.biophysical?.indicators, bio, 'bio')}` : ''}
     <p class="card-src show">Source: <a href="${esc(d?.source?.url ?? 'https://goodlife.leeds.ac.uk/')}" target="_blank" rel="noopener">${esc(d?.source?.name ?? 'University of Leeds')}</a></p>
   </section>
   ${liveScatter(ins, iso, defs)}`;
@@ -247,36 +247,36 @@ function doughnutSvg(soc: (number | null)[], bio: (number | null)[], d: Doughnut
 
 // ---------- On the globe ----------
 
-/** A stand-in layer that colours each country by where it sits in the grid (see the colour key). */
+/** A stand-in layer that colours each country by its group (see GROUPS). */
 export function planetLayer(ins: Insights, defs: Map<string, LayerDefinition>): LoadedLayer | null {
   const pts = points(ins);
   const base = defs.get(SOCIAL_ID);
   if (!pts.length || !base) return null;
   const values: Record<string, [number, number]> = {};
-  for (const p of pts) values[p.iso] = [needClass(p.met) * 3 + boundClass(p.crossed), p.year];
-  const flat = KEY.flat();
-  const palette = (t: number) => flat[Math.max(0, Math.min(8, Math.round(t * 8)))];
+  for (const p of pts) values[p.iso] = [ORDER.indexOf(groupOf(p.met, p.crossed)), p.year];
+  const palette = (t: number) => GROUPS[ORDER[Math.max(0, Math.min(3, Math.round(t * 3)))]].color;
   const year = Math.max(...pts.map((p) => p.year));
   const def: LayerDefinition = {
     ...base,
     id: 'planet',
     name: 'Planet vs people',
     shortName: 'Planet vs people',
-    unit: 'needs met × boundaries crossed',
+    unit: 'group',
     style: 'choropleth',
-    scale: { type: 'linear', domain: [0, 8], palette },
-    format: (v: number) => KEY_NAMES[Math.floor(v / 3)]?.[v % 3] ?? '',
+    scale: { type: 'linear', domain: [0, 3], palette },
+    format: (v: number) => GROUPS[ORDER[v]]?.short ?? '',
     labelTop: 0,
     timeSeries: false,
+    categories: ORDER.map((g) => ({ label: GROUPS[g].short, color: GROUPS[g].color })),
   };
   const ranked = Object.entries(values).map(([iso, [value, y]]) => ({ iso, value, year: y }));
-  const t = (v: number) => v / 8;
+  const t = (v: number) => v / 3;
   return {
     def,
     data: { id: 'planet', unit: def.unit, latestYear: year, updated: ins.generated, source: { name: base.source.name, url: base.source.url }, countries: ranked.length, values, series: {} },
     t,
     color: (v: number) => palette(t(v)),
-    domain: [0, 8],
+    domain: [0, 3],
     ranked,
     rank: new Map(ranked.map((r, i) => [r.iso, i + 1])),
     format: def.format!,

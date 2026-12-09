@@ -68,6 +68,15 @@ export interface LayerDefinition {
    * The sidebar always shows the year each number is really from. Default 2.
    */
   yearTolerance?: number;
+  /**
+   * Fill missing countries with a best estimate (see layers/estimates.ts): 'similar' uses the countries most
+   * like it on income and health, 'region' its UN sub-region. Estimates are drawn faded, marked "≈ estimate"
+   * and never ranked. Only for rates and shares where that's a fair guess (not counts, and not where a gap
+   * means "none", like seas for a landlocked country).
+   */
+  gapFill?: 'similar' | 'region' | false;
+  /** A legend of named colours instead of a scale (for groups rather than amounts). */
+  categories?: { label: string; color: string }[];
 }
 
 /** The JSON file written by the pipeline for each layer. */
@@ -134,9 +143,24 @@ export interface LoadedLayer {
   ranked: { iso: string; value: number; year: number }[];
   rank: Map<string, number>;
   format: (v: number) => string;
+  /** Best estimates for countries with no data (see `gapFill`): ISO3 → value, year, and how many neighbours it's from. */
+  estimates?: Record<string, Estimate>;
+  /** Set when the colours show rank (fifths) instead of value: the value where each fifth starts. */
+  bands?: number[];
   /** Flow layers: the flows for the year on show, biggest first, and the year they're from. */
   flows?: Flow[];
   flowYear?: number;
+}
+
+export interface Estimate {
+  value: number;
+  /** Typical year of the numbers it's made from. */
+  year: number;
+  /** How many countries it's made from, and which. */
+  n: number;
+  basis: string[];
+  region: string;
+  method: 'similar' | 'region';
 }
 
 export function defineLayer(def: LayerDefinition): LayerDefinition {

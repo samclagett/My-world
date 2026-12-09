@@ -16,4 +16,5 @@ export default defineLayer({
   scale: { type: 'linear', domain: [14, 50], palette: PALETTES.people },
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'similar',
 });

@@ -17,4 +17,5 @@ export default defineLayer({
   higherIsBetter: false,
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'similar',
 });

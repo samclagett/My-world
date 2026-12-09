@@ -16,4 +16,5 @@ export default defineLayer({
   scale: { type: 'log', domain: [500, 100000], palette: PALETTES.energy },
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'similar',
 });

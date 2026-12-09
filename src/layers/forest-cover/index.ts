@@ -17,4 +17,5 @@ export default defineLayer({
   higherIsBetter: true,
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'region',
 });

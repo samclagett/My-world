@@ -19,4 +19,5 @@ export default defineLayer({
   format: formatWhole,
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'similar',
 });

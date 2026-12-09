@@ -18,4 +18,5 @@ export default defineLayer({
   minValue: 25,
   labelTop: 4,
   timeSeries: true,
+  gapFill: 'similar',
 });

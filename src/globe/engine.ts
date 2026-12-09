@@ -157,6 +157,7 @@ export class GlobeEngine {
     g.onZoom((pov) => {
       this.events.onViewChange(pov);
       this.bumpIdle();
+      this.scheduleZoomLabels();
     });
 
     // Slow idle spin that pauses while the user interacts.
@@ -345,7 +346,12 @@ export class GlobeEngine {
     const lift = iso === this.selected || iso === this.compare ? 0.25 : iso === this.hovered ? 0.15 : 0;
     if (!owner) return iso === this.selected || iso === this.compare ? 'rgba(120, 200, 255, 0.45)' : iso === this.hovered ? THEME.countryCapHover : THEME.countryCapIdle;
     const v = this.value(owner, iso);
-    if (v === undefined) return THEME.noData;
+    if (v === undefined) {
+      // A best estimate (see layers/estimates.ts) is drawn faded, so it never looks like real data.
+      const est = owner.estimates?.[iso];
+      if (est) return withAlpha(lift ? brighten(owner.color(est.value), lift) : owner.color(est.value), 0.32);
+      return THEME.noData;
+    }
     return lift ? brighten(owner.color(v), lift) : owner.color(v);
   }
 
@@ -569,12 +575,67 @@ export class GlobeEngine {
         });
       }
     }
+    const zoomed = this.zoomLabelSet();
+    this.zoomKey = zoomed.map((p) => p.iso).join(',');
+    if (zoomed.length && top && !top.data.events && !top.flows) {
+      for (const c of zoomed) {
+        if (seen.has(c.iso) || c.iso === this.selected || c.iso === this.compare) continue;
+        const v = top.data.values[c.iso]?.[0];
+        const est = v === undefined ? top.estimates?.[c.iso] : undefined;
+        if (v === undefined && !est) continue;
+        seen.add(c.iso);
+        labels.push({
+          iso: c.iso, lat: c.lat, lng: c.lng,
+          text: v !== undefined ? `${c.name} ${top.format(v)}` : `${c.name} ≈${top.format(est!.value)}`,
+          size: 0.75, color: v !== undefined ? THEME.label : 'rgba(200, 215, 240, 0.6)', alt: 0.015 + this.labelLift(c),
+        });
+      }
+    }
     for (const iso of [this.selected, this.compare]) {
       if (!iso || seen.has(iso)) continue;
       const c = this.places.get(iso);
       if (c) labels.push({ iso: c.iso, lat: c.lat, lng: c.lng, text: c.name, size: 1.8, color: '#ffffff', alt: 0.02 + this.labelLift(c) });
     }
     this.globe.labelsData(labels);
+  }
+
+  // ---------- Zoomed-in value labels ----------
+  // Zoomed in (closer than about a continent), every country in view gets a small label with its value on the
+  // top layer, so neighbours can be compared by number rather than by a slight difference in colour or height.
+
+  private zoomTimer = 0;
+  private zoomKey = '';
+  private zoomLabelsOn = true;
+
+  setZoomLabels(on: boolean) {
+    this.zoomLabelsOn = on;
+    this.zoomKey = '';
+    this.renderLabels();
+  }
+
+  private scheduleZoomLabels() {
+    clearTimeout(this.zoomTimer);
+    this.zoomTimer = window.setTimeout(() => {
+      const key = this.zoomLabelSet().map((p) => p.iso).join(',');
+      if (key !== this.zoomKey) this.renderLabels();
+    }, 250);
+  }
+
+  /** The countries in view when zoomed in, biggest first (none when zoomed out). */
+  private zoomLabelSet(): Place[] {
+    if (!this.zoomLabelsOn) return [];
+    const pov = this.globe.pointOfView();
+    if (pov.altitude > 1.35) return [];
+    const radius = 12 + pov.altitude * 26; // degrees of arc from the centre of the view
+    const max = this.quality === 'high' ? 40 : 22;
+    const out: { p: Place; d: number; size: number }[] = [];
+    for (const f of this.countries) {
+      const p = this.places.get(f.properties.iso);
+      if (!p) continue;
+      const d = greatCircleDeg(pov.lat, pov.lng, p.lat, p.lng);
+      if (d < radius) out.push({ p, d, size: shapeSize(f) });
+    }
+    return out.sort((a, b) => b.size - a.size).slice(0, max).map((x) => x.p);
   }
 
   /** Lift labels above extruded countries so they don't get buried. */
@@ -590,6 +651,24 @@ function shortPlace(title: string): string {
   const place = title.includes(' · ') ? title.split(' · ').pop()! : title;
   const tail = place.includes(', ') ? place.split(', ').pop()! : place.replace(/^\d+ km [NSEW]+ of /, '');
   return tail.length > 28 ? tail.slice(0, 27) + '…' : tail;
+}
+
+/** Rough size of a country shape (its bounding box, in square degrees), to label big countries first. */
+const sizeCache = new WeakMap<object, number>();
+function shapeSize(f: CountryFeature): number {
+  const hit = sizeCache.get(f);
+  if (hit !== undefined) return hit;
+  let minX = 180, maxX = -180, minY = 90, maxY = -90;
+  const walk = (c: unknown): void => {
+    if (Array.isArray(c) && typeof c[0] === 'number') {
+      const [x, y] = c as number[];
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    } else if (Array.isArray(c)) c.forEach(walk);
+  };
+  walk((f.geometry as { coordinates?: unknown }).coordinates);
+  const size = Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
+  sizeCache.set(f, size);
+  return size;
 }
 
 /** Angle between two points on the globe, in degrees. */

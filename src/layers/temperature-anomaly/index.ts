@@ -19,5 +19,6 @@ export default defineLayer({
   format: formatSigned,
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'region',
   yearTolerance: 0,
 });

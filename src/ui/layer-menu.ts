@@ -1,6 +1,7 @@
-// The layer menu: every layer grouped by W2GAFA category, plus saved views and visual quality.
+// The layer menu: a compact list of layer names grouped by W2GAFA category (tap a name to turn it on),
+// a search box, saved views and settings. Descriptions and sources live in each layer's detail view.
 import { layersByCategory } from '../layers/registry';
-import type { LoadedLayer } from '../layers/types';
+import type { LayerDefinition, LoadedLayer } from '../layers/types';
 import type { QualitySetting } from '../globe/performance';
 import type { SavedView } from '../features/saved-views';
 import { el, esc } from './dom';
@@ -12,61 +13,63 @@ export interface LayerMenuProps {
   quality: QualitySetting;
   savedViews: SavedView[];
   storeKind: string;
+  estimates: boolean;
+  zoomLabels: boolean;
   onToggle: (id: string) => void;
   onQuality: (q: QualitySetting) => void;
+  onSetting: (key: 'estimates' | 'zoomLabels', on: boolean) => void;
   onSaveView: (name: string) => void;
   onOpenView: (v: SavedView) => void;
   onDeleteView: (v: SavedView) => void;
   onClose: () => void;
 }
 
+// Which groups are open, remembered across redraws. Groups with a layer on start open.
+const openGroups = new Set<string>();
+const closedGroups = new Set<string>();
+let query = '';
+
 export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
   const groups = layersByCategory();
   const withLayers = groups.filter((g) => g.layers.length);
   const comingSoon = groups.filter((g) => !g.layers.length);
+  const isOpen = (id: string, hasOn: boolean) => openGroups.has(id) || (hasOn && !closedGroups.has(id));
+  const pill = (l: LayerDefinition, color: string) => {
+    const on = p.active.includes(l.id);
+    return `<button class="pill${on ? ' on' : ''}${p.loading.has(l.id) ? ' loading' : ''}" style="--cat:${color}" data-id="${esc(l.id)}" aria-pressed="${on}" title="${esc(l.name)}" data-q="${esc((l.name + ' ' + l.shortName + ' ' + l.description).toLowerCase())}">${esc(l.shortName)}</button>`;
+  };
+  const scrollTop = host.querySelector('.panel-body')?.scrollTop ?? 0;
 
   host.innerHTML = `
     <header class="panel-head">
       <div>
         <h2>Layers</h2>
-        <p class="muted">${p.active.length ? `${p.active.length} on · stack as many as you like` : 'Turn on one or more'}</p>
+        <p class="muted">${p.active.length ? `${p.active.length} on · tap a name to turn it on or off` : 'Tap a name to put it on the globe'}</p>
       </div>
       <button class="icon-btn close-menu" aria-label="Close layers">✕</button>
     </header>
     <div class="panel-body">
+      <input class="menu-search" type="search" placeholder="Search ${withLayers.reduce((n, g) => n + g.layers.length, 0)} layers" value="${esc(query)}" autocomplete="off" />
       ${withLayers
-        .map(
-          (g) => `
-        <section class="cat" style="--cat:${g.category.color}">
-          <h3><span class="dot"></span>${esc(g.category.name)}</h3>
-          ${g.layers
-            .map((l) => {
-              const on = p.active.includes(l.id);
-              const loaded = p.loaded.get(l.id);
-              const year = loaded ? ` · ${loaded.data.latestYear}` : '';
-              return `<button class="layer-toggle${on ? ' on' : ''}${p.loading.has(l.id) ? ' loading' : ''}" data-id="${esc(l.id)}" aria-pressed="${on}">
-                <span class="switch" aria-hidden="true"></span>
-                <span class="lt-text"><span class="lt-name">${esc(l.name)}</span>
-                <span class="lt-src">${esc(shortSource(l.source.name))}${year}</span></span>
-              </button>`;
-            })
-            .join('')}
-        </section>`,
-        )
+        .map((g) => {
+          const on = g.layers.filter((l) => p.active.includes(l.id)).length;
+          return `<details class="grp" data-cat="${g.category.id}" style="--cat:${g.category.color}"${isOpen(g.category.id, on > 0) || query ? ' open' : ''}>
+            <summary><span class="dot"></span><span class="g-name">${esc(g.category.name)}</span><span class="g-count">${on ? `<b>${on} on</b> · ` : ''}${g.layers.length}</span></summary>
+            <div class="pills">${g.layers.map((l) => pill(l, g.category.color)).join('')}</div>
+          </details>`;
+        })
         .join('')}
-      <section class="cat soon">
-        <h3>Coming soon</h3>
-        <div class="chips">${comingSoon.map((g) => `<span class="chip" style="--cat:${g.category.color}"><span class="dot"></span>${esc(g.category.name)}</span>`).join('')}</div>
-      </section>
+      <p class="small muted soon-line">Coming soon: ${comingSoon.map((g) => esc(g.category.name)).join(', ')}.</p>
+      <p class="small muted">Each layer’s description, source and best and worst countries are in its card: tap its name in the panel or legend.</p>
 
-      <section class="cat views">
-        <h3>Saved views <span class="muted small">(stored on ${esc(p.storeKind)})</span></h3>
+      <details class="grp sub" data-cat="_views"${openGroups.has('_views') ? ' open' : ''}>
+        <summary><span class="g-name">Saved views</span><span class="g-count">${p.savedViews.length || ''}</span></summary>
+        <p class="muted small">Stored on ${esc(p.storeKind)}. Every view also has its own link in the address bar.</p>
         <form class="save-form">
           <input name="name" placeholder="Name this view" maxlength="80" autocomplete="off" />
           <button type="submit" class="btn">Save</button>
         </form>
         <ul class="view-list">
-          ${p.savedViews.length ? '' : '<li class="muted small">No saved views yet. Every view also has its own link in the address bar.</li>'}
           ${p.savedViews
             .map(
               (v) => `<li><button class="link open-view" data-id="${esc(v.id)}">${esc(v.name)}</button>
@@ -74,11 +77,12 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
             )
             .join('')}
         </ul>
-      </section>
+      </details>
 
-      <section class="cat quality">
-        <h3>Visual quality</h3>
-        <div class="seg" role="radiogroup">
+      <details class="grp sub" data-cat="_settings"${openGroups.has('_settings') ? ' open' : ''}>
+        <summary><span class="g-name">Settings</span></summary>
+        <p class="set-label">Visual quality</p>
+        <div class="seg q-seg" role="radiogroup">
           ${(['auto', 'high', 'low'] as const)
             .map(
               (q) => `<button role="radio" aria-checked="${p.quality === q}" class="${p.quality === q ? 'on' : ''}" data-q="${q}">${
@@ -88,12 +92,40 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
             .join('')}
         </div>
         <p class="muted small">Auto turns off the heavier effects on phones and slower devices.</p>
-      </section>
+        <label class="set-row"><input type="checkbox" data-set="estimates"${p.estimates ? ' checked' : ''}/> <span>Fill gaps with estimates <span class="muted small">(faded, marked ≈)</span></span></label>
+        <label class="set-row"><input type="checkbox" data-set="zoomLabels"${p.zoomLabels ? ' checked' : ''}/> <span>Show every country’s number when zoomed in</span></label>
+      </details>
     </div>`;
 
+  const body = host.querySelector<HTMLElement>('.panel-body')!;
+  body.scrollTop = scrollTop;
   host.querySelector('.close-menu')!.addEventListener('click', p.onClose);
-  host.querySelectorAll<HTMLButtonElement>('.layer-toggle').forEach((b) => b.addEventListener('click', () => p.onToggle(b.dataset.id!)));
-  host.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) => b.addEventListener('click', () => p.onQuality(b.dataset.q as QualitySetting)));
+  host.querySelectorAll<HTMLButtonElement>('.pill').forEach((b) => b.addEventListener('click', () => p.onToggle(b.dataset.id!)));
+  host.querySelectorAll<HTMLButtonElement>('.q-seg button').forEach((b) => b.addEventListener('click', () => p.onQuality(b.dataset.q as QualitySetting)));
+  host.querySelectorAll<HTMLInputElement>('[data-set]').forEach((i) => i.addEventListener('change', () => p.onSetting(i.dataset.set as 'estimates' | 'zoomLabels', i.checked)));
+  host.querySelectorAll<HTMLDetailsElement>('details.grp').forEach((d) =>
+    d.addEventListener('toggle', () => {
+      if (query) return;
+      const id = d.dataset.cat!;
+      if (d.open) { openGroups.add(id); closedGroups.delete(id); } else { openGroups.delete(id); closedGroups.add(id); }
+    }),
+  );
+  const search = host.querySelector<HTMLInputElement>('.menu-search')!;
+  const filter = () => {
+    query = search.value.trim().toLowerCase();
+    host.querySelectorAll<HTMLDetailsElement>('details.grp:not(.sub)').forEach((d) => {
+      let any = false;
+      d.querySelectorAll<HTMLElement>('.pill').forEach((pl) => {
+        const hit = !query || pl.dataset.q!.includes(query) || d.querySelector('.g-name')!.textContent!.toLowerCase().includes(query);
+        pl.hidden = !hit;
+        any ||= hit;
+      });
+      d.hidden = !any;
+      if (query) d.open = true;
+    });
+  };
+  search.addEventListener('input', filter);
+  if (query) filter();
   const form = host.querySelector<HTMLFormElement>('.save-form')!;
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -104,10 +136,6 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
   const byId = new Map(p.savedViews.map((v) => [v.id, v]));
   host.querySelectorAll<HTMLButtonElement>('.open-view').forEach((b) => b.addEventListener('click', () => p.onOpenView(byId.get(b.dataset.id!)!)));
   host.querySelectorAll<HTMLButtonElement>('.del-view').forEach((b) => b.addEventListener('click', () => p.onDeleteView(byId.get(b.dataset.id!)!)));
-}
-
-function shortSource(name: string) {
-  return name.replace(/, via Our World in Data$/, ' via OWID').replace(/ \(UCDP\)/, '').replace('Uppsala Conflict Data Program', 'UCDP');
 }
 
 export function createMenuHost() {

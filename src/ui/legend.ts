@@ -19,6 +19,39 @@ export interface LegendProps {
   styleOf: (id: string) => RenderStyle | undefined;
   onRemove: (id: string) => void;
   onBringToTop: (id: string) => void;
+  onDetail: (id: string) => void;
+  /** Colour by rank (fifths) instead of value. */
+  rankMode: boolean;
+  onRankMode: (on: boolean) => void;
+  /** Countries to mark on each colour bar (the selected one, and the one it's compared with). */
+  marks: { iso: string; name: string; color: string }[];
+}
+
+/** Where a value sits along the legend bar, 0..100. */
+function barPos(l: LoadedLayer, v: number): number {
+  if (l.bands) {
+    // Rank mode: the bar is five equal steps, so place by rank.
+    const asc = l.ranked.length;
+    let below = 0;
+    for (const r of l.ranked) if (r.value < v) below++;
+    return (below / Math.max(1, asc - 1)) * 100;
+  }
+  return Math.max(0, Math.min(1, l.t(v))) * 100;
+}
+
+function marksHtml(l: LoadedLayer, marks: LegendProps['marks']): string {
+  if (l.data.events || l.flows || l.def.categories) return '';
+  return marks
+    .map((m) => {
+      const v = l.data.values[m.iso]?.[0] ?? l.estimates?.[m.iso]?.value;
+      if (v === undefined) return '';
+      const est = l.data.values[m.iso] ? '' : '≈';
+      const pos = barPos(l, v);
+      // Near the ends the label hangs inwards so it isn't cut off.
+      const tx = pos < 20 ? '-4px' : pos > 80 ? 'calc(-100% + 4px)' : '-50%';
+      return `<span class="lg-mark" style="left:${pos.toFixed(1)}%;--m:${m.color};--tx:${tx}" title="${esc(m.name)}"><span>${esc(m.name)} ${est}${esc(l.format(v))}</span></span>`;
+    })
+    .join('');
 }
 
 export function renderLegends(host: HTMLElement, p: LegendProps) {
@@ -27,18 +60,27 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
     .map((l) => {
       const style = p.styleOf(l.def.id) ?? l.def.style;
       const downgraded = style !== l.def.style;
-      const stops = Array.from({ length: 9 }, (_, i) => l.def.scale.palette(i / 8)).join(',');
+      const stops = l.bands
+        ? l.bands.map((_, i) => `${l.def.scale.palette((i + 0.5) / l.bands!.length)} ${(i / l.bands!.length) * 100}% ${((i + 1) / l.bands!.length) * 100}%`).join(',')
+        : Array.from({ length: 9 }, (_, i) => l.def.scale.palette(i / 8)).join(',');
       const [lo, hi] = l.domain;
+      const canRank = !l.data.events && !l.flows && !l.def.categories && l.ranked.length >= 10;
+      const scale = l.def.categories
+        ? `<div class="lg-cats">${l.def.categories.map((c) => `<span><i style="background:${c.color}"></i>${esc(c.label)}</span>`).join('')}</div>`
+        : `<div class="lg-bar" style="background:linear-gradient(90deg,${stops})">${marksHtml(l, p.marks)}</div>
+        ${l.bands
+          ? `<div class="lg-scale bands">${l.bands.map((b, i) => `<span>${i === 0 ? 'lowest' : esc(l.format(b))}</span>`).join('')}</div>`
+          : `<div class="lg-scale"><span>${esc(l.format(lo))}</span><span>${esc(l.flows ? `${l.def.unit === 'US$' ? 'US$ a year' : l.def.unit} per arc` : l.def.unit)}</span><span>${esc(l.format(hi))}${l.data.events ? '' : '+'}</span></div>`}`;
       const src = l.data.source;
       const published = src.published ? ` · published ${fmtDate(src.published)}` : '';
       return `<div class="legend${open.has(l.def.id) ? ' open' : ''}" data-id="${esc(l.def.id)}">
         <div class="lg-head">
-          <span class="lg-name">${esc(l.def.shortName)}</span>
+          <button class="lg-name" aria-label="About ${esc(l.def.name)}">${esc(l.def.shortName)} <span class="info">ⓘ</span></button>
           <span class="lg-style">${esc(STYLE_LABEL[style])}</span>
           <button class="icon-btn small lg-remove" aria-label="Turn off ${esc(l.def.name)}">✕</button>
         </div>
-        <div class="lg-bar" style="background:linear-gradient(90deg,${stops})"></div>
-        <div class="lg-scale"><span>${esc(l.format(lo))}</span><span>${esc(l.flows ? `${l.def.unit === 'US$' ? 'US$ a year' : l.def.unit} per arc` : l.def.unit)}</span><span>${esc(l.format(hi))}${l.data.events ? '' : '+'}</span></div>
+        ${scale}
+        ${canRank ? `<div class="lg-mode"><button class="${p.rankMode ? '' : 'on'}" data-rank="0">By value</button><button class="${p.rankMode ? 'on' : ''}" data-rank="1">By rank</button>${p.rankMode ? `<span>${esc(l.def.unit)} · five equal groups of countries</span>` : ''}</div>` : ''}
         ${downgraded ? `<button class="link small lg-top">Shown as towers so the country colours stay readable. Tap to colour countries by this instead.</button>` : ''}
         <div class="lg-mini">${esc(l.data.events ? 'Live' : String(l.flowYear ?? l.data.latestYear))} · ${esc(abbrevSource(src.name || l.def.source.name))}</div>
         <div class="lg-source">Source: <a href="${esc(src.url || l.def.source.url)}" target="_blank" rel="noopener">${esc(src.name || l.def.source.name)}</a>
@@ -52,8 +94,15 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
     const id = card.dataset.id!;
     card.querySelector('.lg-remove')!.addEventListener('click', () => p.onRemove(id));
     card.querySelector('.lg-top')?.addEventListener('click', () => p.onBringToTop(id));
+    card.querySelector('.lg-name')!.addEventListener('click', (e) => {
+      // On phones a closed legend opens first; its name then opens the details.
+      if (isPhone() && !open.has(id)) return;
+      e.stopPropagation();
+      p.onDetail(id);
+    });
+    card.querySelectorAll<HTMLButtonElement>('[data-rank]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); p.onRankMode(b.dataset.rank === '1'); }));
     card.addEventListener('click', (e) => {
-      if (!isPhone() || (e.target as HTMLElement).closest('a, button')) return;
+      if (!isPhone() || (e.target as HTMLElement).closest('a, button:not(.lg-name)')) return;
       if (open.has(id)) open.delete(id); else open.add(id);
       card.classList.toggle('open', open.has(id));
     });
