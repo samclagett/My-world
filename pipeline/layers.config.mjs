@@ -3,7 +3,7 @@
 // Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990),
 // refreshDays (slow sources: skip while the last good fetch is younger than this).
 // Flow layers (kind: 'flows') are amounts moving between countries, drawn as animated arcs.
-import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows, leedsDoughnut } from './lib/sources.mjs';
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows, leedsDoughnut, nowEvents } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -412,5 +412,14 @@ export default [
     fetch: () => gdacsEvents(),
     minEvents: 1,
     notes: 'Current tropical cyclones, floods, volcanoes, droughts and wildfires, with GDACS alert levels.',
+  },
+  {
+    id: 'now',
+    kind: 'events',
+    unit: 'level',
+    source: { name: 'WHO Disease Outbreak News, GDACS and USGS', url: 'https://www.who.int/emergencies/disease-outbreak-news', licence: 'Free to use with attribution' },
+    fetch: () => nowEvents(),
+    minEvents: 1,
+    notes: 'Curated current events only: WHO disease outbreak reports (past 45 days), GDACS orange and red disaster alerts, USGS significant earthquakes (past 30 days) and, once its appname is approved, ReliefWeb current disasters. No news feeds.',
   },
 ];

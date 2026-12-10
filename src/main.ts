@@ -21,8 +21,25 @@ import { toast } from './ui/toast';
 import { setupSheet } from './ui/sheet';
 import { viewStore, type SavedView, type ViewState } from './features/saved-views';
 import { readHash, writeHash } from './features/url-state';
+import { byRank } from './layers/rank';
+import { setPlaceRegions, withEstimates } from './layers/estimates';
+import { detailBody } from './features/layer-detail';
+import { headlineLayer, loadTopics, saveTopics, topicPicker, topicStrip } from './features/topics';
+import { CATEGORIES, type CategoryId } from './layers/categories';
+import type { GuideContext } from './features/guide';
+import { regionBody } from './features/region';
+import { TOURS, tourCard, tourContext, tourList, type Tour } from './features/tours';
+import type { City } from './globe/engine';
 
-const DEFAULT_LAYERS = ['co2-per-capita', 'conflict-deaths'];
+// Display settings, kept in this browser.
+const SETTINGS_KEY = 'myworld.settings';
+const savedSettings = (() => {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { rankMode?: boolean; estimates?: boolean; zoomLabels?: boolean; look?: 'infographic' | 'realistic' }; } catch { return {}; }
+})();
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ rankMode: state.rankMode, estimates: state.estimates, zoomLabels: state.zoomLabels, look: state.look })); } catch { /* private mode */ }
+}
+const storedTopics = loadTopics();
 // Read the link before the globe starts writing its own view into the address bar.
 const fromUrl = readHash();
 
@@ -52,6 +69,26 @@ const state = {
   planetCell: null as string | null,
   insights: null as Insights | null,
   doughnut: null as DoughnutFile | null,
+  /** Layer detail view: the layer shown, and whether its full ranking is expanded. */
+  detail: null as string | null,
+  detailAll: false,
+  /** Colour countries by rank (five equal groups) instead of by value. */
+  rankMode: savedSettings.rankMode ?? false,
+  /** Fill gaps with best estimates (faded, marked ≈). */
+  estimates: savedSettings.estimates ?? true,
+  /** Label every country's value when zoomed in. */
+  zoomLabels: savedSettings.zoomLabels ?? true,
+  /** Your topics (null until picked), and whether the picker is open. */
+  topics: (storedTopics ?? []) as CategoryId[],
+  topicsEditing: storedTopics === null,
+  /** Progress tab: show every measure instead of just your topics. */
+  progressAll: false,
+  /** Zoom ladder, region step: the UN sub-region in the middle of the view. */
+  region: null as string | null,
+  /** Globe look: dark infographic or satellite. */
+  look: (savedSettings.look ?? 'infographic') as 'infographic' | 'realistic',
+  /** Guided tour on show: which, which stop, and whether it moves on by itself. */
+  tour: null as { tour: Tour; i: number; playing: boolean } | null,
 };
 
 // ---------- Layout ----------
@@ -92,10 +129,37 @@ function onViewChange(pov: { lat: number; lng: number; altitude: number }) {
     const hit = engine.allShapes().find((f) => geoContains(f, [pov.lng, pov.lat]));
     focus = hit?.properties.iso ?? null;
   }
-  if (focus !== state.focus) {
+  // Zoom ladder, step 2: zoomed to about a region → the sidebar compares the countries of that region.
+  let region: string | null = null;
+  if (pov.altitude >= 1.15 && pov.altitude < 2) {
+    const hit = engine.allShapes().find((f) => geoContains(f, [pov.lng, pov.lat]));
+    region = hit?.properties.region ?? nearestPlace(pov.lat, pov.lng)?.region ?? null;
+  }
+  // Step 3, city level: load the cities the first time you zoom in close.
+  if (pov.altitude < 1.2 && !citiesRequested) {
+    citiesRequested = true;
+    fetch(dataUrl('geo/cities.json'))
+      .then((r) => r.json() as Promise<{ cities: [string, string, number, number, number, number][] }>)
+      .then((j) => engine.setCities(j.cities.map(([name, iso, lat, lng, population, capital]) => ({ name, iso, lat, lng, population, capital: !!capital }) as City)))
+      .catch(() => { citiesRequested = false; });
+  }
+  if (focus !== state.focus || region !== state.region) {
     state.focus = focus;
+    state.region = region;
     renderSide();
   }
+}
+
+let citiesRequested = false;
+
+/** The country whose centre is nearest (within about 15°), for the sea between countries. */
+function nearestPlace(lat: number, lng: number) {
+  let best: { p: Place; d: number } | null = null;
+  for (const p of engine.allPlaces()) {
+    const d = Math.hypot(p.lat - lat, (p.lng - lng) * Math.cos((lat * Math.PI) / 180));
+    if (d < 15 && (!best || d < best.d)) best = { p, d };
+  }
+  return best?.p ?? null;
 }
 
 // ---------- Actions ----------
@@ -144,6 +208,7 @@ function selectCountry(iso: string | null) {
   state.compare = null;
   state.selected = iso;
   state.focus = null;
+  if (iso) state.detail = null;
   engine.select(iso);
   if (iso && isPhone()) state.menuOpen = false;
   // Back to the world: shrink the sheet so the globe has the screen. A new country keeps the size you chose,
@@ -195,6 +260,52 @@ function onAction(action: string, el: HTMLElement) {
       state.planetCell = state.planetCell === el.dataset.cell ? null : el.dataset.cell!;
       renderSide();
       break;
+    case 'detail':
+      openDetail(el.dataset.id!);
+      break;
+    case 'detail-close':
+      state.detail = null;
+      renderSide();
+      break;
+    case 'detail-all':
+      state.detailAll = true;
+      renderSide();
+      break;
+    case 'rank-mode':
+      setRankMode(el.dataset.on === '1');
+      break;
+    case 'toggle-estimates':
+      setSetting('estimates', !state.estimates);
+      break;
+    case 'topic':
+      toggleTopic(el.dataset.id as CategoryId);
+      break;
+    case 'topics-done':
+      state.topicsEditing = false;
+      saveTopics(state.topics);
+      renderSide();
+      break;
+    case 'topics-edit':
+      state.topicsEditing = true;
+      state.detail = null;
+      if (state.view !== 'layers') setView('layers');
+      if (state.selected) selectCountry(null);
+      if (isPhone() && sheet.get() === 'peek') sheet.set('half');
+      renderSide();
+      sidebar.querySelector('.panel-body')?.scrollTo({ top: 0 });
+      break;
+    case 'progress-scope':
+      state.progressAll = el.dataset.all === '1';
+      renderSide();
+      break;
+    case 'tour-start': {
+      const t = TOURS.find((x) => x.id === el.dataset.id);
+      if (t) startTour(t);
+      break;
+    }
+    case 'look':
+      setLook(el.dataset.look === 'realistic' ? 'realistic' : 'infographic');
+      break;
     case 'compare-start':
       state.picking = true;
       if (isPhone() && sheet.get() === 'peek') sheet.set('half');
@@ -219,6 +330,121 @@ function onAction(action: string, el: HTMLElement) {
       break;
     }
   }
+}
+
+function openDetail(id: string) {
+  state.detail = id;
+  state.detailAll = false;
+  if (isPhone() && sheet.get() === 'peek') sheet.set('half');
+  renderSide();
+  sidebar.querySelector('.panel-body')?.scrollTo({ top: 0 });
+}
+
+function setLook(look: 'infographic' | 'realistic') {
+  state.look = look;
+  saveSettings();
+  engine.setLook(look, import.meta.env.BASE_URL);
+  renderMenu();
+}
+
+// ---------- Guided tours ----------
+const tourbar = el('div', 'panel tourbar');
+tourbar.hidden = true;
+let tourTimer = 0;
+
+function startTour(t: Tour) {
+  state.menuOpen = false;
+  if (state.playing) stopPlaying();
+  state.tour = { tour: t, i: 0, playing: true };
+  showStop();
+}
+
+function showStop() {
+  const tt = state.tour;
+  clearTimeout(tourTimer);
+  if (!tt) { tourbar.hidden = true; document.body.classList.remove('touring'); return; }
+  const s = tt.tour.stops[tt.i];
+  const v = s.view;
+  state.detail = null;
+  state.topicsEditing = false;
+  state.progressLayer = v.progressLayer ?? null;
+  state.picking = false;
+  state.compare = null;
+  applyView({ layers: v.layers ?? [], country: v.country ?? null, pov: v.pov, year: null, view: v.view ?? 'layers', compare: null });
+  if (v.compare && state.selected) {
+    state.compare = v.compare;
+    renderAll();
+  }
+  sheet.set(isPhone() ? 'peek' : sheet.get());
+  document.body.classList.add('touring');
+  renderTour();
+  if (tt.playing) tourTimer = window.setTimeout(() => stepTour(1, true), 11000);
+}
+
+function renderTour() {
+  const tt = state.tour;
+  if (!tt) return;
+  tourbar.hidden = false;
+  tourbar.innerHTML = tourCard(tt.tour, tt.i, tourContext(state.insights, LAYERS_BY_ID, (i) => engine.country(i)?.name ?? i), tt.playing);
+  tourbar.querySelectorAll<HTMLElement>('[data-tour]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.tour;
+    if (a === 'close') endTour();
+    else if (a === 'prev') stepTour(-1);
+    else if (a === 'next') stepTour(1);
+    else if (a === 'play' && state.tour) { state.tour.playing = !state.tour.playing; if (state.tour.playing) stepTour(0, true); else { clearTimeout(tourTimer); renderTour(); } }
+  }));
+}
+
+function stepTour(d: number, auto = false) {
+  const tt = state.tour;
+  if (!tt) return;
+  if (!auto) tt.playing = false;
+  const i = tt.i + d;
+  if (i >= tt.tour.stops.length) return endTour();
+  tt.i = Math.max(0, i);
+  showStop();
+}
+
+function endTour() {
+  state.tour = null;
+  clearTimeout(tourTimer);
+  tourbar.hidden = true;
+  document.body.classList.remove('touring');
+}
+
+function setRankMode(on: boolean) {
+  state.rankMode = on;
+  saveSettings();
+  renderAll();
+}
+
+function setSetting(key: 'estimates' | 'zoomLabels', on: boolean) {
+  state[key] = on;
+  saveSettings();
+  if (key === 'zoomLabels') engine.setZoomLabels(on);
+  renderAll();
+}
+
+/** Add or remove a topic: adding puts its main layer on the globe, removing takes its layers off. */
+function toggleTopic(cat: CategoryId) {
+  const has = state.topics.includes(cat);
+  state.topics = has ? state.topics.filter((t) => t !== cat) : [...state.topics, cat];
+  saveTopics(state.topics);
+  const defs = availableLayers();
+  if (has) setActive(state.active.filter((id) => LAYERS_BY_ID.get(id)?.category !== cat));
+  else if (!state.active.some((id) => LAYERS_BY_ID.get(id)?.category === cat)) {
+    const id = headlineLayer(cat, defs);
+    if (id) setActive([...state.active, id]);
+  } else renderAll();
+}
+
+function guideContext(): GuideContext {
+  return {
+    insights: state.insights,
+    defs: LAYERS_BY_ID,
+    available: new Set(availableLayers().map((l) => l.id)),
+    countryName: (i) => engine.country(i)?.name ?? i,
+  };
 }
 
 // ---------- Time slider ----------
@@ -313,7 +539,14 @@ function activeLoaded(): LoadedLayer[] {
   return state.active
     .map((id) => state.loaded.get(id))
     .filter((l): l is LoadedLayer => !!l)
-    .map((l) => atYear(l, state.year));
+    .map((l) => shown(l));
+}
+
+/** A layer as it's shown: at the slider's year, with or without estimates, coloured by value or rank. */
+function shown(l: LoadedLayer): LoadedLayer {
+  let out = atYear(l, state.year);
+  if (state.estimates) out = withEstimates(out, state.insights);
+  return state.rankMode ? byRank(out) : out;
 }
 
 function renderMenu() {
@@ -326,8 +559,14 @@ function renderMenu() {
     quality: state.qualitySetting,
     savedViews: state.savedViews,
     storeKind: viewStore.kind,
+    estimates: state.estimates,
+    zoomLabels: state.zoomLabels,
+    look: state.look,
+    onLook: setLook,
+    onTour: (id) => { const t = TOURS.find((x) => x.id === id); if (t) startTour(t); },
     onToggle: toggleLayer,
     onQuality: setQuality,
+    onSetting: setSetting,
     onSaveView: async (name) => {
       await viewStore.save(name || `View ${state.savedViews.length + 1}`, currentView());
       state.savedViews = await viewStore.list();
@@ -343,7 +582,7 @@ function renderMenu() {
 }
 
 /** The sidebar body for the current tab (or compare mode), or undefined for the layer cards. */
-function sideBody(iso: string | null): { body?: string; extra?: string } {
+function sideBody(iso: string | null): { body?: string; extra?: string; intro?: string } {
   const ins = state.insights;
   const name = (i: string) => engine.country(i)?.name ?? i;
   const avail = new Set(availableLayers().map((l) => l.id));
@@ -355,14 +594,20 @@ function sideBody(iso: string | null): { body?: string; extra?: string } {
   if (state.view === 'progress') {
     if (!ins) return { body: loading };
     const defs = availableLayers();
-    return { body: iso ? progressCountry(iso, name(iso), defs, ins, state.progressLayer) : progressWorld(progressStats(defs, ins), state.progressLayer) };
+    return { body: iso ? progressCountry(iso, name(iso), defs, ins, state.progressLayer) : progressWorld(progressStats(defs, ins), state.progressLayer, state.topics, state.progressAll) };
   }
   if (state.view === 'planet') {
     if (!ins) return { body: loading };
     return { body: iso ? planetCountry(iso, name(iso), state.doughnut, ins, LAYERS_BY_ID) : planetWorld(ins, null, state.planetCell, name, LAYERS_BY_ID) };
   }
-  if (!ins) return {};
-  return { extra: whySection([...state.active].reverse(), iso, { insights: ins, defs: LAYERS_BY_ID, available: avail, active: state.active, countryName: name, open: state.whyOpen }) };
+  if (!iso && state.region && state.view === 'layers' && !state.topicsEditing) {
+    const members = engine.allShapes().filter((f) => f.properties.region === state.region).map((f) => f.properties.iso);
+    const pov = engine.pointOfView();
+    return { body: regionBody(state.region, members, activeLoaded(), name, pov.altitude < 1.25 ? 'Zoom in further for a single country and its cities.' : 'Zoom in for a single country, or out for the world.') };
+  }
+  const intro = !iso && state.view === 'layers' ? (state.topicsEditing ? topicPicker(state.topics, availableLayers(), !state.topics.length) + (state.topics.length ? '' : `<section class="card"><h3>Or take a guided tour</h3>${tourList()}</section>`) : topicStrip(state.topics) + `<details class="tours-d"><summary>Guided tours <span class="muted">(${TOURS.length})</span></summary>${tourList()}</details>`) : undefined;
+  if (!ins) return { intro };
+  return { intro, extra: whySection([...state.active].reverse(), iso, { insights: ins, defs: LAYERS_BY_ID, available: avail, active: state.active, countryName: name, open: state.whyOpen }) };
 }
 
 /** The stand-in layer the Progress or Planet tab draws on the globe, if any. */
@@ -384,11 +629,30 @@ function threads(): Thread[] {
   return whyThreads(state.whyOpen, state.selected, { insights: state.insights, defs: LAYERS_BY_ID, available: new Set(), active: state.active, countryName: (i) => i });
 }
 
+function detailView(): { eyebrow: string; title: string; body: string } | undefined {
+  const def = state.detail ? LAYERS_BY_ID.get(state.detail) : undefined;
+  if (!def) return undefined;
+  const raw = state.loaded.get(def.id);
+  const cat = CATEGORIES.find((c) => c.id === def.category);
+  // A layer that's off is loaded for its detail view (it isn't drawn until it's turned on).
+  if (!raw && !state.loading.has(def.id)) {
+    loadLayer(def).then((l) => { state.loaded.set(def.id, l); renderSide(); }).catch(() => {});
+  }
+  return {
+    eyebrow: cat?.name ?? 'Layer',
+    title: def.name,
+    body: detailBody({ ...guideContext(), def, layer: raw ? shown(raw) : null, on: state.active.includes(def.id), showAll: state.detailAll, rankMode: state.rankMode, estimatesOn: state.estimates }),
+  };
+}
+
 function renderSide() {
   const layers = activeLoaded();
   const iso = state.selected ?? state.focus;
   renderSidebar(sidebar, {
     ...sideBody(iso),
+    detail: detailView(),
+    guide: guideContext(),
+    heading: !iso && state.region && state.view === 'layers' && !state.topicsEditing ? { eyebrow: 'In view', title: state.region } : undefined,
     view: state.view,
     onView: setView,
     compare: state.picking ? 'picking' : state.compare ? engine.country(state.compare) ?? null : null,
@@ -432,6 +696,10 @@ function renderAll() {
       else toggleLayer(id);
     },
     onBringToTop: bringToTop,
+    onDetail: (id) => { if (LAYERS_BY_ID.has(id)) openDetail(id); },
+    rankMode: state.rankMode,
+    onRankMode: setRankMode,
+    marks: [state.selected, state.compare].filter((i): i is string => !!i).map((i, k) => ({ iso: i, name: engine.country(i)?.name ?? i, color: k ? '#ffb547' : '#5fe3ff' })),
   });
   renderTimeSlider(timebar, {
     range,
@@ -465,6 +733,10 @@ async function boot() {
     fetch(dataUrl('geo/places.json')).then((r) => r.json() as Promise<{ places: Record<string, Omit<Place, 'iso'>> }>),
   ]);
   engine.setCountries(geo.features, places.places);
+  engine.setZoomLabels(state.zoomLabels);
+  if (state.look === 'realistic') engine.setLook('realistic', import.meta.env.BASE_URL);
+  app.append(tourbar);
+  setPlaceRegions(new Map(engine.allPlaces().map((p) => [p.iso, { region: p.region, continent: p.continent }])));
 
   // Only offer layers whose data has been built.
   const manifest = await fetch(dataUrl('layers/manifest.json'))
@@ -473,7 +745,11 @@ async function boot() {
   if (manifest) setAvailableLayers(Object.entries(manifest.layers).filter(([, m]) => m.countries).map(([id]) => id));
 
   state.savedViews = await viewStore.list();
-  applyView({ layers: fromUrl.layers ?? DEFAULT_LAYERS, country: fromUrl.country ?? null, pov: fromUrl.pov, year: fromUrl.year ?? null, view: fromUrl.view ?? 'layers', compare: fromUrl.compare ?? null });
+  // Start with the layers in the link, or your topics' main layers. On a first visit the topic picker opens instead.
+  const startLayers = fromUrl.layers ?? state.topics.map((t) => headlineLayer(t, availableLayers())).filter((x): x is string => !!x);
+  if (fromUrl.layers) state.topicsEditing = false;
+  if (state.topicsEditing && isPhone()) sheet.set('half');
+  applyView({ layers: startLayers, country: fromUrl.country ?? null, pov: fromUrl.pov, year: fromUrl.year ?? null, view: fromUrl.view ?? 'layers', compare: fromUrl.compare ?? null });
   // The summary of every layer, for why links, compare, progress and planet views. Small, but not needed for the first frame.
   loadInsights().then((ins) => { state.insights = ins; renderAll(); });
 

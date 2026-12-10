@@ -11,6 +11,8 @@ export interface InsightLayer {
   latest: Record<string, [number, number]>;
   /** ISO3 → [value, year], about `baseYear` (only countries with 5+ years between the two). */
   base?: Record<string, [number, number]>;
+  /** The typical (median) country's value each year since `baseYear`: [[year, value], ...]. */
+  trend?: [number, number][];
 }
 
 export interface Insights {

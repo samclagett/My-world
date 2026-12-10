@@ -26,6 +26,30 @@ function valueNear(points, year) {
   return best;
 }
 
+/**
+ * The typical country's value each year (the median), for the small charts in the progress view.
+ * Uses the same countries every year (those with a baseline), so the line moves because countries
+ * changed, not because different countries were counted. A year is left out unless 80% of them have
+ * a value within 2 years of it.
+ */
+function typicalTrend(series, isos, baseYear, latestYear) {
+  if (isos.length < 30) return null;
+  const out = [];
+  for (let y = baseYear; y <= latestYear; y++) {
+    const vals = [];
+    for (const iso of isos) {
+      const p = valueNear(series[iso] ?? [], y);
+      if (p) vals.push(p[1]);
+    }
+    if (vals.length < isos.length * 0.8) continue;
+    vals.sort((a, b) => a - b);
+    const m = vals.length >> 1;
+    const med = vals.length % 2 ? vals[m] : (vals[m - 1] + vals[m]) / 2;
+    out.push([y, Number(med.toPrecision(4))]);
+  }
+  return out.length >= 3 ? out : null;
+}
+
 export async function buildInsights() {
   const files = (await readdir(resolve(DATA_DIR, 'layers'))).filter((f) => f.endsWith('.json') && f !== 'manifest.json');
   const layers = {};
@@ -43,7 +67,8 @@ export async function buildInsights() {
       // A baseline needs a real gap to the latest value to count as change.
       if (b && y - b[0] >= 5) base[iso] = [b[1], b[0]];
     }
-    layers[file.id] = { latestYear: file.latestYear, baseYear, latest, ...(baseYear !== null ? { base } : {}) };
+    const trend = baseYear !== null ? typicalTrend(file.series ?? {}, Object.keys(base), baseYear, file.latestYear) : null;
+    layers[file.id] = { latestYear: file.latestYear, baseYear, latest, ...(baseYear !== null ? { base } : {}), ...(trend ? { trend } : {}) };
   }
   const out = { generated: today(), layers };
   await writeJson('insights.json', out);

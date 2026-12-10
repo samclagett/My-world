@@ -1,6 +1,7 @@
 // W2GAFA: What To Give A F*** About. The categories the layer menu is grouped by.
 // Order here is the order in the menu. A category with no layers yet shows as "coming soon".
 export const CATEGORIES = [
+  { id: 'now', name: 'Now: current events', color: '#ff6b6b' },
   { id: 'environment', name: 'Environment', color: '#4ade80' },
   { id: 'biodiversity-oceans', name: 'Biodiversity & Oceans', color: '#22d3ee' },
   { id: 'water-sanitation', name: 'Water & Sanitation', color: '#38bdf8' },

@@ -690,3 +690,118 @@ export async function leedsDoughnut(measure) {
   await writeJson('doughnut.json', chart);
   return { rows, meta: { published: '2021-11', citation: 'Fanning, O’Neill, Hickel & Roux (2022), The social shortfall and ecological overshoot of nations, Nature Sustainability 5, 26–36' } };
 }
+
+// ---------- "Now": curated current events (Phase 5) ----------
+// Only official, curated sources: WHO Disease Outbreak News, GDACS orange and red alerts, USGS significant
+// earthquakes, and (once an approved appname is set) UN OCHA ReliefWeb's current disasters. No news feeds.
+
+/** Country name → ISO3, from our own place names plus the UN-style names these sources use. */
+async function nameToIso() {
+  const { readJson } = await import('./util.mjs');
+  const places = (await readJson('geo/places.json'))?.places ?? {};
+  const map = new Map();
+  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const [iso, p] of Object.entries(places)) map.set(norm(p.name), iso);
+  const aliases = {
+    'united states of america': 'USA', 'united kingdom of great britain and northern ireland': 'GBR', 'russian federation': 'RUS',
+    'iran islamic republic of': 'IRN', 'syrian arab republic': 'SYR', 'viet nam': 'VNM', 'lao people s democratic republic': 'LAO',
+    'republic of korea': 'KOR', 'democratic people s republic of korea': 'PRK', 'united republic of tanzania': 'TZA',
+    'bolivia plurinational state of': 'BOL', 'venezuela bolivarian republic of': 'VEN', 'cote d ivoire': 'CIV', 'turkiye': 'TUR',
+    'occupied palestinian territory': 'PSE', 'state of palestine': 'PSE', 'gaza': 'PSE', 'republic of moldova': 'MDA', 'czechia': 'CZE',
+    'timor leste': 'TLS', 'cabo verde': 'CPV', 'gambia': 'GMB', 'bahamas': 'BHS', 'congo': 'COG', 'republic of the congo': 'COG',
+    'the democratic republic of the congo': 'COD', 'dr congo': 'COD', 'drc': 'COD', 'micronesia federated states of': 'FSM',
+    'kingdom of the netherlands': 'NLD', 'north macedonia': 'MKD', 'brunei darussalam': 'BRN', 'myanmar burma': 'MMR', 'eswatini': 'SWZ',
+    'swaziland': 'SWZ', 'sao tome and principe': 'STP', 'hong kong sar china': 'HKG',
+  };
+  for (const [k, v] of Object.entries(aliases)) map.set(k, v);
+  return (name) => {
+    const n = norm(String(name ?? '').replace(/\(.*?\)/g, (m) => ' ' + m.slice(1, -1) + ' '));
+    return map.get(n) ?? map.get(norm(String(name ?? '').replace(/\(.*?\)/g, ''))) ?? null;
+  };
+}
+
+/** WHO Disease Outbreak News from the past 45 days. One event per report, at the country's centre. */
+async function whoOutbreaks(isoOf, places) {
+  const url = 'https://www.who.int/api/news/diseaseoutbreaknews?$top=40&$orderby=PublicationDate%20desc&$select=Title,OverrideTitle,PublicationDate,UrlName,DonId';
+  const json = await fetchJson(url, { timeoutMs: 60_000 });
+  const items = json.value ?? [];
+  if (!Array.isArray(items)) throw new Error('WHO DON: no value array');
+  const cutoff = Date.now() - 45 * 86_400_000;
+  const out = [];
+  for (const it of items) {
+    const time = it.PublicationDate ? new Date(it.PublicationDate).toISOString() : null;
+    if (!time || Date.parse(time) < cutoff) continue;
+    const title = it.OverrideTitle || it.Title || '';
+    // "Influenza A(H5N1) - United States of America": the country comes after the last " - ".
+    const parts = title.split(/\s[-–]\s/);
+    const where = parts.length > 1 ? parts[parts.length - 1] : '';
+    const disease = parts.length > 1 ? parts.slice(0, -1).join(' - ') : title;
+    const iso = isoOf(where);
+    const p = iso && places[iso];
+    if (!p) continue; // multi-country or global reports have no single place
+    out.push({
+      id: `who-${it.DonId ?? it.UrlName}`, lat: p.lat, lng: p.lng, value: 2, time, title: `${disease} · ${p.name}`,
+      kind: 'Disease outbreak', detail: 'WHO Disease Outbreak News', url: it.UrlName ? `https://www.who.int/emergencies/disease-outbreak-news/item/${it.UrlName}` : null, iso,
+    });
+  }
+  return out;
+}
+
+/** USGS "significant" earthquakes of the past 30 days (big or damaging, as judged by USGS). */
+async function usgsSignificant() {
+  const json = await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.geojson', { timeoutMs: 60_000 });
+  // "Significant" also counts small quakes that many people felt; only big ones or ones with a damage alert are news.
+  return (json.features ?? []).filter((f) => f.properties.mag >= 6 || ['orange', 'red'].includes(f.properties.alert)).map((f) => {
+    const [lng, lat] = f.geometry.coordinates;
+    const m = f.properties.mag;
+    return {
+      id: `usgs-${f.id}`, lat, lng, value: f.properties.alert === 'red' ? 3 : m >= 7 || f.properties.alert === 'orange' ? 2.5 : 2,
+      time: new Date(f.properties.time).toISOString(), title: `M${m?.toFixed(1)} earthquake · ${String(f.properties.place ?? '').split(', ').pop()}`,
+      kind: 'Earthquake', detail: `USGS significant earthquake${f.properties.alert ? ` · PAGER ${f.properties.alert}` : ''}`, url: f.properties.url ?? null, iso: null,
+    };
+  });
+}
+
+/**
+ * UN OCHA ReliefWeb: disasters currently on alert or ongoing. Needs an approved appname (free; request at
+ * https://apidoc.reliefweb.int/parameters#appname), set as the RELIEFWEB_APPNAME repository variable.
+ */
+async function reliefwebDisasters(appname, places) {
+  const url = `https://api.reliefweb.int/v2/disasters?appname=${encodeURIComponent(appname)}&limit=60&sort[]=date.changed:desc`
+    + '&filter[field]=status&filter[value][]=alert&filter[value][]=ongoing'
+    + '&fields[include][]=name&fields[include][]=status&fields[include][]=primary_country.iso3&fields[include][]=primary_country.location'
+    + '&fields[include][]=primary_type.name&fields[include][]=date.changed&fields[include][]=url_alias';
+  const json = await fetchJson(url, { timeoutMs: 60_000 });
+  const cutoff = Date.now() - 60 * 86_400_000;
+  return (json.data ?? []).map((d) => {
+    const f = d.fields ?? {};
+    const iso = String(f.primary_country?.iso3 ?? '').toUpperCase() || null;
+    const loc = f.primary_country?.location ?? (iso && places[iso] ? { lat: places[iso].lat, lon: places[iso].lng } : null);
+    const time = f.date?.changed ? new Date(f.date.changed).toISOString() : null;
+    if (!loc || (time && Date.parse(time) < cutoff)) return null;
+    return {
+      id: `rw-${d.id}`, lat: Number(loc.lat), lng: Number(loc.lon), value: f.status === 'alert' ? 2.5 : 2, time, title: f.name ?? 'Disaster',
+      kind: f.primary_type?.name ?? 'Disaster', detail: `ReliefWeb · ${f.status ?? ''}`, url: f.url_alias ?? null, iso,
+    };
+  }).filter(Boolean);
+}
+
+export async function nowEvents() {
+  const { readJson } = await import('./util.mjs');
+  const places = (await readJson('geo/places.json'))?.places ?? {};
+  const isoOf = await nameToIso();
+  const parts = [];
+  const tryPart = async (label, fn) => {
+    try { const ev = await fn(); console.log(`  ${label}: ${ev.length}`); parts.push(...ev); }
+    catch (err) { console.warn(`  ${label} failed: ${err.message}`); }
+  };
+  await tryPart('WHO outbreak news', () => whoOutbreaks(isoOf, places));
+  await tryPart('GDACS orange and red alerts', async () => (await gdacsEvents()).events.filter((e) => e.value >= 2));
+  await tryPart('USGS significant earthquakes', usgsSignificant);
+  const appname = process.env.RELIEFWEB_APPNAME;
+  if (appname) await tryPart('ReliefWeb disasters', () => reliefwebDisasters(appname, places));
+  else console.log('  ReliefWeb skipped: set the RELIEFWEB_APPNAME repository variable once the appname is approved');
+  if (!parts.length) throw new Error('Now: every source failed');
+  parts.sort((a, b) => b.value - a.value || Date.parse(b.time ?? 0) - Date.parse(a.time ?? 0));
+  return { events: parts, meta: { published: null, citation: 'WHO, GDACS, USGS' + (appname ? ', UN OCHA ReliefWeb' : '') } };
+}

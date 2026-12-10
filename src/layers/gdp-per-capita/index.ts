@@ -23,4 +23,5 @@ export default defineLayer({
   format: formatMoney,
   labelTop: 3,
   timeSeries: true,
+  gapFill: 'similar',
 });

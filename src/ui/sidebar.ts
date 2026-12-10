@@ -6,6 +6,8 @@ import type { Place } from '../globe/engine';
 import { formatPercent } from '../layers/format';
 import { sparkline } from './sparkline';
 import { esc } from './dom';
+import { endsHtml, whyHtml, type GuideContext } from '../features/guide';
+import { BAND_NAMES, bandOf } from '../layers/rank';
 
 export type View = 'layers' | 'progress' | 'planet';
 const VIEWS: { id: View; label: string }[] = [
@@ -22,6 +24,14 @@ export interface SidebarProps {
   body?: string;
   /** Extra cards after the layer cards (the why links). */
   extra?: string;
+  /** Shown above the layer cards in the world overview (your topics). */
+  intro?: string;
+  /** Header for the overview (the zoom ladder's region step changes it). */
+  heading?: { eyebrow: string; title: string };
+  /** A layer's detail view (replaces everything else). */
+  detail?: { eyebrow: string; title: string; body: string };
+  /** For the best/worst guide on each card. */
+  guide: GuideContext;
   /** Compare mode: the second country (or 'picking' while waiting for it). */
   compare?: Place | 'picking' | null;
   /** Buttons and links inside the panel with data-action="…". */
@@ -46,7 +56,17 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
   const tabs = `<nav class="seg tabs" aria-label="Views">${VIEWS.map((v) => `<button data-view="${v.id}" class="${v.id === p.view ? 'on' : ''}">${v.label}</button>`).join('')}</nav>`;
   const stripHtml = p.view === 'layers' ? strip(top, p.country?.iso ?? null, p) : '';
 
-  if (p.country && p.compare && p.compare !== 'picking') {
+  if (p.detail) {
+    host.dataset.view = 'detail';
+    host.innerHTML = `
+      <div class="grabber" aria-hidden="true"></div>
+      <header class="panel-head">
+        <div><p class="eyebrow">${esc(p.detail.eyebrow)}</p><h2>${esc(p.detail.title)}</h2></div>
+        <div class="head-btns"><button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
+        <button class="icon-btn" data-action="detail-close" aria-label="Back">✕</button></div>
+      </header>
+      <div class="panel-body">${p.detail.body}</div>`;
+  } else if (p.country && p.compare && p.compare !== 'picking') {
     host.innerHTML = `
       <div class="grabber" aria-hidden="true"></div>
       <header class="panel-head">
@@ -59,14 +79,14 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
     host.innerHTML = `
       <div class="grabber" aria-hidden="true"></div>
       <header class="panel-head">
-        <div><p class="eyebrow">Overview</p><h2>The world</h2>
+        <div><p class="eyebrow">${esc(p.heading?.eyebrow ?? 'Overview')}</p><h2>${esc(p.heading?.title ?? 'The world')}</h2>
         <p class="muted">Tap a country, or zoom in, to see its numbers.</p></div>
         <button class="icon-btn sheet-toggle" aria-label="Show more">⌃</button>
       </header>
       ${tabs}
       ${stripHtml}
       <div class="panel-body">
-        ${p.body ?? (top.length ? top.map((l) => worldCard(l, p)).join('') + (p.extra ?? '') : `<div class="empty"><p>No layers on.</p><button class="btn open-menu">Choose layers</button></div>`)}
+        ${p.body ?? (p.intro ?? '') + (top.length ? top.map((l) => worldCard(l, p)).join('') + (p.extra ?? '') : p.intro?.includes('topics-card') ? '' : `<div class="empty"><p>No layers on.</p><button class="btn open-menu">Choose layers</button></div>`)}
       </div>`;
   } else {
     const c = p.country;
@@ -101,30 +121,44 @@ export function renderSidebar(host: HTMLElement, p: SidebarProps) {
   );
 }
 
+/** A card's title: the layer name opens its detail view. */
+function cardTitle(l: LoadedLayer, extra: string): string {
+  return `<h3><button class="card-title" data-action="detail" data-id="${esc(l.def.id)}">${esc(l.def.shortName)} <span class="info" aria-hidden="true">ⓘ</span></button> ${extra}</h3>`;
+}
+
 function worldCard(l: LoadedLayer, p: SidebarProps): string {
   if (l.data.events) return eventsWorldCard(l);
   if (l.flows) return flowsWorldCard(l, p);
   const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);
-  const top5 = list.slice(0, 5);
-  const max = top5[0]?.value || 1;
   const total = l.def.showTotal ? list.reduce((s, r) => s + r.value, 0) : null;
+  const est = l.estimates ? Object.keys(l.estimates).length : 0;
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    <h3>${esc(l.def.shortName)} <span class="muted small">${esc(l.data.latestYear)}</span></h3>
+    ${cardTitle(l, `<span class="muted small">${esc(l.data.latestYear)}</span>`)}
     ${total !== null ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.unit)} worldwide in ${list.length} countries</span></p>` : ''}
-    <p class="muted small">Highest:</p>
-    <ol class="toplist">
-      ${top5
-        .map(
-          (r) => `<li><button data-iso="${esc(r.iso)}">
-            <span class="tl-name">${esc(p.countryName(r.iso))}</span>
-            <span class="tl-bar"><span style="width:${Math.max(4, (r.value / max) * 100)}%;background:${l.color(r.value)}"></span></span>
-            <span class="tl-val">${esc(l.format(r.value))}</span></button></li>`,
-        )
-        .join('')}
-    </ol>
-    <p class="desc">${esc(l.def.description)}</p>
+    ${endsHtml(l, p.guide, 3)}
+    ${whyHtml(l, p.guide, 1)}
+    <p class="card-foot"><button class="link small" data-action="detail" data-id="${esc(l.def.id)}">Full ranking, sources${est ? ` and ${est} estimates` : ''} ›</button></p>
     ${srcLine(l)}
   </section>`;
+}
+
+/** Where a country sits among all countries: a dot on the layer's colour bar, from lowest to highest. */
+function positionBar(l: LoadedLayer, value: number, estimate = false): string {
+  const asc = l.ranked.map((r) => r.value);
+  const n = asc.length;
+  if (n < 5) return '';
+  let below = 0;
+  for (const v of asc) if (v < value) below++;
+  const pos = (below / Math.max(1, n - 1)) * 100;
+  const stops = l.bands
+    ? l.bands.map((_, i) => `${l.def.scale.palette((i + 0.5) / l.bands!.length)} ${(i / l.bands!.length) * 100}% ${((i + 1) / l.bands!.length) * 100}%`).join(',')
+    : Array.from({ length: 7 }, (_, i) => l.def.scale.palette(i / 6)).join(',');
+  const lowGood = l.def.higherIsBetter === false;
+  const ends = l.def.higherIsBetter === undefined ? ['lowest', 'highest'] : lowGood ? ['best', 'worst'] : ['worst', 'best'];
+  return `<div class="pos${estimate ? ' est' : ''}" title="Where it sits among ${n} countries">
+    <div class="pos-bar" style="background:linear-gradient(90deg,${stops})"><span class="pos-dot" style="left:${Math.min(100, Math.max(0, pos)).toFixed(1)}%"></span></div>
+    <div class="pos-ends"><span>${ends[0]}</span><span>${n} countries, lowest to highest</span><span>${ends[1]}</span></div>
+  </div>`;
 }
 
 function countryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
@@ -132,7 +166,19 @@ function countryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
   if (l.flows) return flowsCountryCard(l, iso, p);
   const v = l.data.values[iso];
   if (!v) {
-    return `<section class="card" data-layer="${esc(l.def.id)}"><h3>${esc(l.def.shortName)}</h3><p class="muted">No data for this country.</p></section>`;
+    const e = l.estimates?.[iso];
+    if (e) {
+      return `<section class="card est-card" data-layer="${esc(l.def.id)}">
+        ${cardTitle(l, '<span class="est-tag">≈ estimate</span>')}
+        <p class="big" style="--accent:transparent">≈ ${esc(l.format(e.value))} <span class="unit">${esc(l.def.unit)}</span></p>
+        <p class="meta">No data for this country. ${e.method === 'similar'
+          ? `Best estimate: the typical value in the ${e.n} countries most like it on income and child mortality`
+          : `Best estimate: the typical value in ${e.n} other countries in ${esc(e.region)}`} (${e.year}): ${e.basis.slice(0, 5).map((b) => esc(p.countryName(b))).join(', ')}${e.basis.length > 5 ? '…' : ''}.</p>
+        ${positionBar(l, e.value, true)}
+        ${srcLine(l)}
+      </section>`;
+    }
+    return `<section class="card" data-layer="${esc(l.def.id)}">${cardTitle(l, '')}<p class="muted">No data for this country.</p></section>`;
   }
   const [value, year] = v;
   const rank = l.rank.get(iso);
@@ -140,10 +186,12 @@ function countryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
   const series = l.data.series[iso] ?? [];
   const trend = trendText(series, l.def.higherIsBetter);
   const color = l.color(value);
+  const band = l.bands ? ` · ${BAND_NAMES[bandOf(l.bands, value)].toLowerCase()}` : '';
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    <h3>${esc(l.def.shortName)}</h3>
+    ${cardTitle(l, '')}
     <p class="big" style="--accent:${color}">${esc(l.format(value))} <span class="unit">${esc(l.def.unit)}</span></p>
-    <p class="meta">${rank ? `<span class="rank">#${rank} of ${n}</span> highest` : ''} · ${esc(year)}</p>
+    <p class="meta">${rank ? `<span class="rank">#${rank} of ${n}</span> highest${band}` : ''} · ${esc(year)}</p>
+    ${positionBar(l, value)}
     ${series.length > 2 ? `<div class="trend">${sparkline(series, color)}${trend}</div>` : ''}
     ${srcLine(l)}
   </section>`;
@@ -169,11 +217,10 @@ function eventsWorldCard(l: LoadedLayer): string {
   const ev = l.data.events!;
   const e = l.def.events;
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    <h3>${esc(l.def.shortName)} <span class="muted small live">live</span></h3>
+    ${cardTitle(l, '<span class="muted small live">live</span>')}
     <p class="big">${ev.length} <span class="unit">${esc(ev.length === 1 ? e?.nounOne ?? 'event' : e?.noun ?? 'events')} ${esc(e?.window ?? '')}</span></p>
     <p class="muted small">${ev.length ? 'Strongest:' : 'Nothing to report right now.'}</p>
     <ol class="eventlist">${ev.slice(0, 5).map((x) => eventRow(l, x)).join('')}</ol>
-    <p class="desc">${esc(l.def.description)}</p>
     ${srcLine(l)}
   </section>`;
 }
@@ -219,11 +266,10 @@ function flowsWorldCard(l: LoadedLayer, p: SidebarProps): string {
   const year = l.flowYear ?? l.data.latestYear;
   const total = l.data.flows?.totals?.[String(year)];
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    <h3>${esc(l.def.shortName)} <span class="muted small">${esc(year)}</span></h3>
+    ${cardTitle(l, `<span class="muted small">${esc(year)}</span>`)}
     ${total ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.flowText?.totalNoun ?? l.def.unit)}</span></p>` : ''}
     <p class="muted small">${flows.length ? 'Biggest flows:' : 'No flows recorded for this year.'}</p>
     ${flowList(l, flows.slice(0, 6), p, null)}
-    <p class="desc">${esc(l.def.description)}</p>
     ${srcLine(l)}
   </section>`;
 }
@@ -296,6 +342,9 @@ function stripItem(l: LoadedLayer, iso: string | null, p: SidebarProps): string 
       color = l.color(v[0]);
       const r = l.rank.get(iso);
       note = r ? `#${r} of ${l.ranked.length}` : '';
+    } else if (l.estimates?.[iso]) {
+      value = '≈' + l.format(l.estimates[iso].value);
+      note = 'estimate';
     } else note = 'no data';
   } else {
     const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);

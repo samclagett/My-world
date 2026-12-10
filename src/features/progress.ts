@@ -5,6 +5,8 @@ import { interpolateRgbBasis } from 'd3-interpolate';
 import type { LayerDefinition, LoadedLayer } from '../layers/types';
 import { formatNumber, formatPercent } from '../layers/format';
 import { esc } from '../ui/dom';
+import { sparkline } from '../ui/sparkline';
+import { CATEGORIES } from '../layers/categories';
 import { median, type InsightLayer, type Insights } from './insights';
 
 export interface Change { iso: string; from: number; fromYear: number; to: number; toYear: number; /** % change, positive = better */ better: number }
@@ -18,6 +20,8 @@ export interface ProgressStat {
   same: number;
   medianFrom: number;
   medianTo: number;
+  /** The typical country's value each year, for the small chart. */
+  trend?: [number, number][];
 }
 
 /** Each country's change since the baseline, signed so that positive is better. */
@@ -55,6 +59,7 @@ export function progressStats(defs: LayerDefinition[], ins: Insights): ProgressS
       same: ch.filter((c) => Math.abs(c.better) < FLAT).length,
       medianFrom: median(ch.map((c) => c.from)),
       medianTo: median(ch.map((c) => c.to)),
+      trend: l.trend,
     });
   }
   return out.sort((a, b) => b.better / (b.better + b.worse + b.same) - a.better / (a.better + a.worse + a.same));
@@ -65,23 +70,33 @@ function statRow(s: ProgressStat, selected: string | null): string {
   const pb = (s.better / n) * 100;
   const pw = (s.worse / n) * 100;
   const fmt = s.def.format ?? formatNumber;
+  const improving = s.better > s.worse;
+  const chart = s.trend && s.trend.length > 2 ? sparkline(s.trend, improving ? '#4ade80' : '#ff5d6c', 96, 30) : '';
   return `<li><button class="prog-row${selected === s.def.id ? ' on' : ''}" data-action="progress-layer" data-id="${esc(s.def.id)}">
-    <span class="pr-name">${esc(s.def.shortName)}</span>
+    <span class="pr-top"><span class="pr-name">${esc(s.def.shortName)}</span>${chart}</span>
     <span class="pr-bar" aria-hidden="true"><span class="b" style="width:${pb}%"></span><span class="s" style="width:${100 - pb - pw}%"></span><span class="w" style="width:${pw}%"></span></span>
     <span class="pr-nums"><b class="good">${s.better}</b> better · <b class="bad">${s.worse}</b> worse <span class="muted">of ${n}</span></span>
-    <span class="pr-med muted">Typical country: ${esc(fmt(s.medianFrom))} → ${esc(fmt(s.medianTo))} ${esc(s.def.unit)} (${s.baseYear}–${s.latestYear})</span>
+    <span class="pr-med muted">Typical country: ${esc(fmt(s.medianFrom))} → ${esc(fmt(s.medianTo))} ${esc(s.def.unit)} (${s.baseYear}–${s.latestYear})${chart ? '. The line is the typical country each year.' : ''}</span>
   </button></li>`;
 }
 
-export function progressWorld(stats: ProgressStat[], selected: string | null): string {
-  if (!stats.length) return '<div class="empty"><p class="muted">Progress data is still loading.</p></div>';
+export function progressWorld(all: ProgressStat[], selected: string | null, topics: string[], showAll: boolean): string {
+  if (!all.length) return '<div class="empty"><p class="muted">Progress data is still loading.</p></div>';
+  const mine = all.filter((s) => topics.includes(s.def.category));
+  const useMine = !showAll && mine.length > 0;
+  const stats = useMine ? mine : all;
   const improving = stats.filter((s) => s.better > s.worse);
   const worsening = stats.filter((s) => s.better <= s.worse);
+  const names = CATEGORIES.filter((c) => topics.includes(c.id)).map((c) => c.name);
   return `<section class="card prog">
     <h3>What’s getting better <span class="muted small">since about 2000</span></h3>
-    <p class="desc">How many countries improved or got worse on each measure, comparing the latest year with about 2000 (or the first year with wide coverage). Tap one to colour the globe by each country’s change.</p>
-    <p class="prog-head good">Mostly improving (${improving.length})</p>
-    <ol class="prog-list">${improving.map((s) => statRow(s, selected)).join('')}</ol>
+    <p class="desc">For each measure: how many countries got better or worse since about 2000, and a small chart of the typical country year by year. Tap one to colour the globe by each country’s change.</p>
+    <div class="seg mini" role="radiogroup" aria-label="Which measures">
+      <button data-action="progress-scope" data-all="0" class="${useMine ? 'on' : ''}"${mine.length ? '' : ' disabled'}>Your topics${mine.length ? ` (${mine.length})` : ''}</button>
+      <button data-action="progress-scope" data-all="1" class="${useMine ? '' : 'on'}">All measures (${all.length})</button>
+    </div>
+    ${useMine ? `<p class="small muted">${esc(names.join(', '))} · <button class="link small" data-action="topics-edit">change topics</button></p>` : mine.length ? '' : '<p class="small muted"><button class="link small" data-action="topics-edit">Pick your topics</button> to see the measures you care about first.</p>'}
+    ${improving.length ? `<p class="prog-head good">Mostly improving (${improving.length})</p><ol class="prog-list">${improving.map((s) => statRow(s, selected)).join('')}</ol>` : ''}
     ${worsening.length ? `<p class="prog-head bad">Mostly getting worse (${worsening.length})</p><ol class="prog-list">${worsening.map((s) => statRow(s, selected)).join('')}</ol>` : ''}
   </section>`;
 }

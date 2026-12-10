@@ -27,6 +27,9 @@ jobs:
         id: pipeline
         # If one source is down, the others still update and the old file for the broken one is kept.
         continue-on-error: true
+        env:
+          # Optional: an approved ReliefWeb appname turns on ReliefWeb in the "Now" layer.
+          RELIEFWEB_APPNAME: ${{ vars.RELIEFWEB_APPNAME }}
         run: node pipeline/run.mjs --events
       - name: Commit changed data
         run: |
