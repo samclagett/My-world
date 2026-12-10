@@ -750,7 +750,8 @@ async function whoOutbreaks(isoOf, places) {
 /** USGS "significant" earthquakes of the past 30 days (big or damaging, as judged by USGS). */
 async function usgsSignificant() {
   const json = await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.geojson', { timeoutMs: 60_000 });
-  return (json.features ?? []).map((f) => {
+  // "Significant" also counts small quakes that many people felt; only big ones or ones with a damage alert are news.
+  return (json.features ?? []).filter((f) => f.properties.mag >= 6 || ['orange', 'red'].includes(f.properties.alert)).map((f) => {
     const [lng, lat] = f.geometry.coordinates;
     const m = f.properties.mag;
     return {

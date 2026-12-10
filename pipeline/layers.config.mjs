@@ -417,7 +417,7 @@ export default [
     id: 'now',
     kind: 'events',
     unit: 'level',
-    source: { name: 'WHO Disease Outbreak News, GDACS, USGS and UN OCHA ReliefWeb', url: 'https://www.who.int/emergencies/disease-outbreak-news', licence: 'Free to use with attribution' },
+    source: { name: 'WHO Disease Outbreak News, GDACS and USGS', url: 'https://www.who.int/emergencies/disease-outbreak-news', licence: 'Free to use with attribution' },
     fetch: () => nowEvents(),
     minEvents: 1,
     notes: 'Curated current events only: WHO disease outbreak reports (past 45 days), GDACS orange and red disaster alerts, USGS significant earthquakes (past 30 days) and, once its appname is approved, ReliefWeb current disasters. No news feeds.',
