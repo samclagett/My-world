@@ -181,7 +181,14 @@ const GDACS = 'https://www.gdacs.org';
 
 /** GET with a readable error (GDACS explains its 400s in the body). */
 async function getGdacs(url, timeoutMs) {
-  const res = await fetch(url, { headers: { 'user-agent': 'my-world-data-pipeline', accept: 'application/json, application/xml' }, signal: AbortSignal.timeout(timeoutMs) });
+  let res;
+  try {
+    res = await fetch(url, { headers: { 'user-agent': 'my-world-data-pipeline', accept: 'application/json, application/xml' }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    // Node only says "fetch failed"; the real network reason (timeout, DNS, refused) is in err.cause.
+    const why = err.cause?.code ?? err.cause?.message;
+    throw new Error(why ? `${err.message} (${why})` : err.message);
+  }
   const text = await res.text();
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}: ${text.slice(0, 200)}`);
   return text;
@@ -246,7 +253,14 @@ function fromRss(xml) {
  * Earthquakes are left out because the USGS layer covers them. No key. https://www.gdacs.org
  * The JSON API can be slow or picky, so we try three equivalent feeds in turn, ending with the long-standing RSS feed.
  */
-export async function gdacsEvents() {
+// Both the disaster-alerts layer and the "Now" layer use GDACS, so one run fetches it once and shares the result.
+let gdacsOnce = null;
+export function gdacsEvents() {
+  gdacsOnce ??= fetchGdacsEvents();
+  return gdacsOnce;
+}
+
+async function fetchGdacsEvents() {
   const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
   const feeds = [
     ['RSS feed', `${GDACS}/xml/rss.xml`, (t) => fromRss(t)],
@@ -254,16 +268,23 @@ export async function gdacsEvents() {
     ['app API', `${GDACS}/gdacsapi/api/events/geteventlist/EVENTS4APP`, (t) => fromGeoJson(JSON.parse(t))],
   ];
   let all = null;
-  for (const [label, url, parse] of feeds) {
-    try {
-      all = parse(await getGdacs(url, 120_000));
-      console.log(`  using GDACS ${label}: ${all.length} items`);
-      break;
-    } catch (err) {
-      console.warn(`  GDACS ${label} failed: ${err.message}`);
+  // GDACS is sometimes unreachable for a minute or two, so if every feed fails we wait and try them all once more.
+  for (let round = 1; round <= 2 && !all; round++) {
+    if (round === 2) {
+      console.warn('  GDACS: every feed failed, trying again in 90 seconds');
+      await new Promise((r) => setTimeout(r, 90_000));
+    }
+    for (const [label, url, parse] of feeds) {
+      try {
+        all = parse(await getGdacs(url, 120_000));
+        console.log(`  using GDACS ${label}: ${all.length} items`);
+        break;
+      } catch (err) {
+        console.warn(`  GDACS ${label} failed: ${err.message}`);
+      }
     }
   }
-  if (!all) throw new Error('GDACS: every feed failed');
+  if (!all) throw new Error('GDACS: every feed failed twice');
   // Only current events: not earthquakes (USGS covers those) and updated in the past 10 days.
   const cutoff = Date.now() - 10 * 86_400_000;
   const seen = new Set();
