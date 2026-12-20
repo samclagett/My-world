@@ -47,9 +47,14 @@ for (const layer of selected) {
     manifest.layers[layer.id] = { latestYear: file.latestYear, updated: file.updated, countries: file.countries, ok: true };
     console.log(`  ✓ ${file.events ? `${file.events.length} events, ` : ''}${file.flows ? `${Object.keys(file.flows.years).length} years of flows, ` : ''}${file.countries} countries, latest year ${file.latestYear} (${Date.now() - t0}ms)`);
   } catch (err) {
-    failures++;
+    // A live event source (like GDACS) can be down for a few hours. While its last good data is under a day old,
+    // that's only a warning, so the run doesn't fail. If it stays down for over a day, the run fails as before.
+    const lastGood = layer.kind === 'events' && prev?.updated ? Date.parse(prev.updated) : NaN;
+    const stillFresh = Date.now() - lastGood < 24 * 3_600_000;
+    if (!stillFresh) failures++;
     manifest.layers[layer.id] = { ...(manifest.layers[layer.id] ?? {}), ok: false, lastError: String(err.message ?? err), lastAttempt: today() };
     console.error(`  ✗ ${layer.id}: ${err.stack ?? err}`);
+    if (stillFresh) console.log(`::warning::${layer.id} couldn't refresh (${err.message ?? err}). Kept its data from ${prev.updated}; the run only fails if this lasts over a day.`);
   }
 }
 
