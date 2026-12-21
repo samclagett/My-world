@@ -1,13 +1,16 @@
 // The globe engine. It knows how to draw "channels" (country colours, towers, rings, labels) and
 // merges whatever the active layers ask for. It never needs to change when a new layer is added.
 import Globe, { type GlobeInstance } from 'globe.gl';
-import { Color, MeshPhongMaterial, SRGBColorSpace, TextureLoader, Vector2, type Texture } from 'three';
+import { Color, MeshPhongMaterial, SRGBColorSpace, TextureLoader, Vector2, type PerspectiveCamera, type Texture } from 'three';
 import { rgb } from 'd3-color';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { Feature, Geometry } from 'geojson';
 import type { LoadedLayer, RenderStyle } from '../layers/types';
 import { THEME } from './theme';
 import { prefersReducedMotion, type Quality } from './performance';
+import { ArcParticles, type ParticleArc } from './arc-particles';
+import { Mood } from './mood';
+import { CATEGORIES } from '../layers/categories';
 
 /** A country or territory: name and centre point. Every place has one; only larger ones also have a shape. */
 export interface Place { iso: string; name: string; continent: string; region: string; lat: number; lng: number }
@@ -80,12 +83,17 @@ export class GlobeEngine {
   /** 'infographic': dark stylised globe. 'realistic': NASA Blue Marble satellite image with relief. */
   private look: 'infographic' | 'realistic' = 'infographic';
   private textures = new Map<string, Promise<Texture>>();
+  /** Glowing particles riding the flow arcs. */
+  private particles!: ArcParticles;
+  /** Layer lighting: tints the glow and light towards the top layer's category colour. */
+  private mood!: Mood;
 
   constructor(el: HTMLElement, events: EngineEvents, quality: Quality) {
     this.events = events;
     this.quality = quality;
     this.globe = new Globe(el, {
-      rendererConfig: { antialias: quality === 'high', alpha: false, powerPreference: 'high-performance' },
+      // Smooth edges on every device: the renderer can't switch this later, and auto mode may drop to low.
+      rendererConfig: { antialias: true, alpha: false, powerPreference: 'high-performance' },
       animateIn: true,
     });
     const g = this.globe;
@@ -186,6 +194,8 @@ export class GlobeEngine {
     this.bumpIdle(1500);
 
     g.pointOfView({ lat: 12, lng: 30, altitude: innerWidth <= 720 ? 3.3 : 2.4 });
+    this.particles = new ArcParticles(g.scene(), () => g.camera() as PerspectiveCamera, () => g.renderer());
+    this.mood = new Mood(g.scene(), this.material, () => g.lights());
     this.applyQuality(quality);
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -222,6 +232,13 @@ export class GlobeEngine {
       this.bloom.dispose();
       this.bloom = null;
     }
+    // With bloom on, the scene is drawn into the composer's own buffers, which skip the renderer's edge smoothing,
+    // so country borders and arcs looked jagged. Give those buffers 4x multisampling while bloom is on.
+    // (Without bloom the scene goes straight to the screen and the renderer smooths it.)
+    const samples = this.bloom ? 4 : 0;
+    for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
+      if (rt.samples !== samples) { rt.samples = samples; rt.dispose(); }
+    }
 
     // Dotted land: lovely, but thousands of little meshes. High quality only.
     g.hexPolygonsData(q === 'high' && this.look === 'infographic' ? this.countries : [])
@@ -235,6 +252,7 @@ export class GlobeEngine {
     if (this.look === 'realistic') this.applyLook();
     // Arcs are tubes: fewer segments and sides on low quality.
     g.arcCurveResolution(q === 'high' ? 64 : 28).arcCircularResolution(q === 'high' ? 6 : 3);
+    this.particles.setQuality(q);
     this.render();
   }
 
@@ -294,6 +312,9 @@ export class GlobeEngine {
       m.needsUpdate = true;
       g.atmosphereColor(THEME.atmosphere).atmosphereAltitude(0.22);
     }
+    // The globe rebuilds its atmosphere a moment after the colour changes; re-apply the layer lighting then.
+    this.mood.setEnabled(false);
+    if (this.look === 'infographic') setTimeout(() => { if (this.look === 'infographic') this.mood.setEnabled(true); }, 120);
     this.refreshPolygons();
   }
 
@@ -301,6 +322,8 @@ export class GlobeEngine {
   setLayers(layers: LoadedLayer[]) {
     this.layers = layers;
     this.styles = resolveStyles(layers);
+    const top = layers[layers.length - 1];
+    this.mood.set(top ? CATEGORIES.find((c) => c.id === top.def.category)?.color ?? null : null);
     this.render();
   }
 
@@ -566,6 +589,7 @@ export class GlobeEngine {
   private renderArcs() {
     const flowLayers = this.layers.filter((l) => this.styles.get(l.def.id) === 'flows' && l.flows);
     const arcs: ArcDatum[] = [];
+    const particleArcs: ParticleArc[] = [];
     const high = this.quality === 'high';
     const still = prefersReducedMotion();
     flowLayers.forEach((l, li) => {
@@ -593,8 +617,16 @@ export class GlobeEngine {
           initGap: hash01(f.from + f.to),
           time: still ? 0 : (1400 + dist * 30) * (1.3 - t * 0.5),
         });
+        // Particles ride the same route, a little slower than the pulses so the two don't move in lockstep.
+        particleArcs.push({
+          startLat: a.lat, startLng: a.lng, endLat: b.lat, endLng: b.lng, alt, color: brighten(color, 0.15), t,
+          duration: (2000 + dist * 40) * (1.3 - t * 0.5), phase: hash01(f.to + f.from),
+        });
       }
     });
+    // Biggest flows first, so phones (which take only the top few) show the ones that matter.
+    particleArcs.sort((x, y) => y.t - x.t);
+    this.particles.setArcs(particleArcs);
     // Threads: a soft glowing line with a bright spark running along it.
     for (const th of this.threads.slice(0, high ? 24 : 12)) {
       const a = this.places.get(th.from);
