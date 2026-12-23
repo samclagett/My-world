@@ -15,6 +15,8 @@ export interface DetailProps extends GuideContext {
   showAll: boolean;
   rankMode: boolean;
   estimatesOn: boolean;
+  /** The history chart. */
+  history: string;
 }
 
 export function detailBody(p: DetailProps): string {
@@ -35,7 +37,8 @@ export function detailBody(p: DetailProps): string {
     </div>
   </section>`;
   if (!l) return head;
-  if (l.data.events || l.flows) return head;
+  const chart = p.history ? `<section class="card"><h3>Over time <span class="muted small">drag along it</span></h3>${p.history}</section>` : '';
+  if (l.data.events || l.flows) return chart + head;
 
   const latest = l.data.latestYear;
   const old = l.ranked.filter((r) => r.year < latest - 3).length;
@@ -79,5 +82,5 @@ export function detailBody(p: DetailProps): string {
     <ol class="toplist ranking">${rows}</ol>
     ${list.length > shown.length ? `<button class="link small" data-action="detail-all">Show all ${list.length}</button>` : ''}
   </section>`;
-  return head + guide + ranking + coverage;
+  return chart + head + guide + ranking + coverage;
 }

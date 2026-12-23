@@ -10,6 +10,7 @@ export default defineLayer({
     'Every earthquake of magnitude 4.5 or more in the past 30 days, where it struck. Each step up in magnitude is about 32 times more energy. Bigger dots and rings are stronger quakes; older ones fade. Updated every 6 hours.',
   source: { name: 'U.S. Geological Survey (USGS) Earthquake Hazards Program', url: 'https://earthquake.usgs.gov/earthquakes/map/' },
   dataFile: 'layers/earthquakes.json',
+  historyFile: 'history/earthquakes.json',
   updateFrequency: 'daily',
   unit: 'magnitude',
   style: 'events',

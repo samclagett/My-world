@@ -3,8 +3,6 @@
 import type { LoadedLayer } from '../layers/types';
 import type { EventPoint, Flow, LayerDefinition } from '../layers/types';
 import type { Place } from '../globe/engine';
-import { formatPercent } from '../layers/format';
-import { sparkline } from './sparkline';
 import { esc } from './dom';
 import { endsHtml, whyHtml, type GuideContext } from '../features/guide';
 import { BAND_NAMES, bandOf } from '../layers/rank';
@@ -22,6 +20,8 @@ export interface SidebarProps {
   onView: (v: View) => void;
   /** Body for the Progress and Planet tabs, and for compare mode (replaces the layer cards). */
   body?: string;
+  /** A layer's history chart, and whether its number stands in for the card's own headline. */
+  history: (id: string) => { html: string; headline: boolean };
   /** Extra cards after the layer cards (the why links). */
   extra?: string;
   /** Shown above the layer cards in the world overview (your topics). */
@@ -50,6 +50,43 @@ export interface SidebarProps {
 }
 
 export function renderSidebar(host: HTMLElement, p: SidebarProps) {
+  // While a history chart is being dragged, everything around it updates but the chart itself stays put,
+  // because replacing it would drop the finger that's on it.
+  const live = host.querySelector<HTMLElement>('.hist.scrubbing');
+  if (live) {
+    const next = document.createElement('aside');
+    draw(next, p);
+    patchAround(host, next, live);
+    return;
+  }
+  // The same view redrawn (a new year, a setting): keep the scroll position and skip the entrance animations.
+  const key = [p.view, p.country?.iso, p.mode, p.detail?.title, p.heading?.title, p.compare && p.compare !== 'picking' ? p.compare.iso : p.compare].join('|');
+  const same = host.dataset.key === key;
+  const scroll = same ? host.querySelector('.panel-body')?.scrollTop ?? 0 : 0;
+  host.dataset.key = key;
+  host.classList.toggle('steady', same);
+  draw(host, p);
+  if (scroll) host.querySelector('.panel-body')!.scrollTop = scroll;
+}
+
+/** Swap in the new cards from `next`, leaving the chart that's being dragged where it is. */
+function patchAround(host: HTMLElement, next: HTMLElement, live: HTMLElement) {
+  const now = [...(host.querySelector('.panel-body')?.children ?? [])];
+  const then = [...(next.querySelector('.panel-body')?.children ?? [])];
+  if (now.length !== then.length) return;
+  now.forEach((card, i) => {
+    if (!card.contains(live)) { card.replaceWith(then[i]); return; }
+    const twin = then[i].querySelector('.hist');
+    if (live.parentElement !== card || twin?.parentElement !== then[i]) return;
+    for (const c of [...card.children]) if (c !== live) c.remove();
+    const kids = [...then[i].children];
+    const at = kids.indexOf(twin);
+    live.before(...kids.slice(0, at));
+    live.after(...kids.slice(at + 1));
+  });
+}
+
+function draw(host: HTMLElement, p: SidebarProps) {
   const top = [...p.layers].reverse();
   host.classList.toggle('has-country', !!p.country);
   host.dataset.view = p.country && p.compare && p.compare !== 'picking' ? 'compare' : p.view;
@@ -127,14 +164,16 @@ function cardTitle(l: LoadedLayer, extra: string): string {
 }
 
 function worldCard(l: LoadedLayer, p: SidebarProps): string {
-  if (l.data.events) return eventsWorldCard(l);
+  if (l.data.events) return eventsWorldCard(l, p);
   if (l.flows) return flowsWorldCard(l, p);
   const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);
   const total = l.def.showTotal ? list.reduce((s, r) => s + r.value, 0) : null;
   const est = l.estimates ? Object.keys(l.estimates).length : 0;
+  const hist = p.history(l.def.id);
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    ${cardTitle(l, `<span class="muted small">${esc(l.data.latestYear)}</span>`)}
-    ${total !== null ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.unit)} worldwide in ${list.length} countries</span></p>` : ''}
+    ${cardTitle(l, hist.headline ? '' : `<span class="muted small">${esc(l.data.latestYear)}</span>`)}
+    ${hist.html}
+    ${total !== null && !hist.headline ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.unit)} worldwide in ${list.length} countries</span></p>` : ''}
     ${endsHtml(l, p.guide, 3)}
     ${whyHtml(l, p.guide, 1)}
     <p class="card-foot"><button class="link small" data-action="detail" data-id="${esc(l.def.id)}">Full ranking, sources${est ? ` and ${est} estimates` : ''} ›</button></p>
@@ -162,70 +201,58 @@ function positionBar(l: LoadedLayer, value: number, estimate = false): string {
 }
 
 function countryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
-  if (l.data.events) return eventsCountryCard(l, iso);
+  if (l.data.events) return eventsCountryCard(l, iso, p);
   if (l.flows) return flowsCountryCard(l, iso, p);
   const v = l.data.values[iso];
+  const hist = p.history(l.def.id);
   if (!v) {
     const e = l.estimates?.[iso];
     if (e) {
       return `<section class="card est-card" data-layer="${esc(l.def.id)}">
         ${cardTitle(l, '<span class="est-tag">≈ estimate</span>')}
+        ${hist.headline ? hist.html : ''}
         <p class="big" style="--accent:transparent">≈ ${esc(l.format(e.value))} <span class="unit">${esc(l.def.unit)}</span></p>
-        <p class="meta">No data for this country. ${e.method === 'similar'
+        <p class="meta">${hist.headline ? 'No data around this year.' : 'No data for this country.'} ${e.method === 'similar'
           ? `Best estimate: the typical value in the ${e.n} countries most like it on income and child mortality`
           : `Best estimate: the typical value in ${e.n} other countries in ${esc(e.region)}`} (${e.year}): ${e.basis.slice(0, 5).map((b) => esc(p.countryName(b))).join(', ')}${e.basis.length > 5 ? '…' : ''}.</p>
         ${positionBar(l, e.value, true)}
+        ${hist.headline ? '' : hist.html}
         ${srcLine(l)}
       </section>`;
     }
-    return `<section class="card" data-layer="${esc(l.def.id)}">${cardTitle(l, '')}<p class="muted">No data for this country.</p></section>`;
+    return `<section class="card" data-layer="${esc(l.def.id)}">${cardTitle(l, '')}${hist.headline ? '' : '<p class="muted">No data for this country.</p>'}${hist.html}${hist.html ? srcLine(l) : ''}</section>`;
   }
   const [value, year] = v;
   const rank = l.rank.get(iso);
   const n = l.ranked.length;
-  const series = l.data.series[iso] ?? [];
-  const trend = trendText(series, l.def.higherIsBetter);
   const color = l.color(value);
   const band = l.bands ? ` · ${BAND_NAMES[bandOf(l.bands, value)].toLowerCase()}` : '';
   return `<section class="card" data-layer="${esc(l.def.id)}">
     ${cardTitle(l, '')}
-    <p class="big" style="--accent:${color}">${esc(l.format(value))} <span class="unit">${esc(l.def.unit)}</span></p>
-    <p class="meta">${rank ? `<span class="rank">#${rank} of ${n}</span> highest${band}` : ''} · ${esc(year)}</p>
+    ${hist.html}
+    ${hist.headline ? '' : `<p class="big" style="--accent:${color}">${esc(l.format(value))} <span class="unit">${esc(l.def.unit)}</span></p>
+    <p class="meta">${rank ? `<span class="rank">#${rank} of ${n}</span> highest${band}` : ''} · ${esc(year)}</p>`}
     ${positionBar(l, value)}
-    ${series.length > 2 ? `<div class="trend">${sparkline(series, color)}${trend}</div>` : ''}
     ${srcLine(l)}
   </section>`;
 }
 
-function trendText(series: [number, number][], higherIsBetter?: boolean): string {
-  if (series.length < 3) return '';
-  const last = series[series.length - 1];
-  const from = series.find((s) => s[0] >= 2000) ?? series[0];
-  if (from === last || from[1] === 0) return '';
-  const pct = ((last[1] - from[1]) / Math.abs(from[1])) * 100;
-  const good = higherIsBetter === undefined ? null : pct > 0 === higherIsBetter;
-  const cls = Math.abs(pct) < 2 || good === null ? 'flat' : good ? 'good' : 'bad';
-  const arrow = Math.abs(pct) < 2 ? '→' : pct > 0 ? '↑' : '↓';
-  // Big jumps read better as "12× higher" than "+1,100%".
-  const label = pct >= 300 ? `${(last[1] / from[1]).toFixed(last[1] / from[1] >= 10 ? 0 : 1)}× higher` : formatPercent(pct);
-  return `<span class="tr ${cls}">${arrow} ${esc(label)}<small>since ${from[0]}</small></span>`;
-}
-
 // ---------- Event layers (earthquakes, disaster alerts) ----------
 
-function eventsWorldCard(l: LoadedLayer): string {
+function eventsWorldCard(l: LoadedLayer, p: SidebarProps): string {
   const ev = l.data.events!;
   const e = l.def.events;
   return `<section class="card" data-layer="${esc(l.def.id)}">
     ${cardTitle(l, '<span class="muted small live">live</span>')}
     <p class="big">${ev.length} <span class="unit">${esc(ev.length === 1 ? e?.nounOne ?? 'event' : e?.noun ?? 'events')} ${esc(e?.window ?? '')}</span></p>
+    ${p.history(l.def.id).html}
     <p class="muted small">${ev.length ? 'Strongest:' : 'Nothing to report right now.'}</p>
     <ol class="eventlist">${ev.slice(0, 5).map((x) => eventRow(l, x)).join('')}</ol>
     ${srcLine(l)}
   </section>`;
 }
 
-function eventsCountryCard(l: LoadedLayer, iso: string): string {
+function eventsCountryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
   const ev = l.data.events!.filter((x) => x.iso === iso);
   const e = l.def.events;
   return `<section class="card" data-layer="${esc(l.def.id)}">
@@ -234,6 +261,7 @@ function eventsCountryCard(l: LoadedLayer, iso: string): string {
       ? `<p class="big" style="--accent:${l.color(ev[0].value)}">${ev.length} <span class="unit">${esc(ev.length === 1 ? e?.nounOne ?? 'event' : e?.noun ?? 'events')} ${esc(e?.window ?? '')}</span></p>
          <ol class="eventlist">${ev.slice(0, 4).map((x) => eventRow(l, x)).join('')}</ol>`
       : `<p class="muted">None ${esc(e?.window ?? 'right now')}.</p>`}
+    ${p.history(l.def.id).html}
     ${srcLine(l)}
   </section>`;
 }
@@ -265,9 +293,11 @@ function flowsWorldCard(l: LoadedLayer, p: SidebarProps): string {
   const flows = l.flows ?? [];
   const year = l.flowYear ?? l.data.latestYear;
   const total = l.data.flows?.totals?.[String(year)];
+  const hist = p.history(l.def.id);
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    ${cardTitle(l, `<span class="muted small">${esc(year)}</span>`)}
-    ${total ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.flowText?.totalNoun ?? l.def.unit)}</span></p>` : ''}
+    ${cardTitle(l, hist.headline ? '' : `<span class="muted small">${esc(year)}</span>`)}
+    ${hist.html}
+    ${total && !hist.headline ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.flowText?.totalNoun ?? l.def.unit)}</span></p>` : ''}
     <p class="muted small">${flows.length ? 'Biggest flows:' : 'No flows recorded for this year.'}</p>
     ${flowList(l, flows.slice(0, 6), p, null)}
     ${srcLine(l)}
@@ -282,10 +312,12 @@ function flowsCountryCard(l: LoadedLayer, iso: string, p: SidebarProps): string 
   const v = l.data.values[iso];
   const section = (title: string, list: Flow[]) =>
     list.length ? `<p class="muted small flow-head">${esc(title)}</p>${flowList(l, list.slice(0, 5), p, iso)}` : '';
+  const hist = p.history(l.def.id);
   const body = section(`${txt.out}: biggest ${txt.verbOut}`, out) + section(`${txt.in}: biggest ${txt.verbIn}`, inn);
   return `<section class="card" data-layer="${esc(l.def.id)}">
-    <h3>${esc(l.def.shortName)} <span class="muted small">${esc(l.flowYear ?? l.data.latestYear)}</span></h3>
-    ${v ? `<p class="big" style="--accent:${l.color(v[0])}">${esc(l.format(v[0]))} <span class="unit">${esc(l.def.format ? '' : l.def.unit + ' ')}${esc(txt.valueNoun)}${v[1] !== (l.flowYear ?? v[1]) ? ` (${esc(v[1])})` : ''}</span></p>` : ''}
+    <h3>${esc(l.def.shortName)} <span class="muted small">${hist.headline ? '' : esc(l.flowYear ?? l.data.latestYear)}</span></h3>
+    ${hist.html}
+    ${v && !hist.headline ? `<p class="big" style="--accent:${l.color(v[0])}">${esc(l.format(v[0]))} <span class="unit">${esc(l.def.format ? '' : l.def.unit + ' ')}${esc(txt.valueNoun)}${v[1] !== (l.flowYear ?? v[1]) ? ` (${esc(v[1])})` : ''}</span></p>` : ''}
     ${body || '<p class="muted">No recorded flows for this country.</p>'}
     ${srcLine(l)}
   </section>`;

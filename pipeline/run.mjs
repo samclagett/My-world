@@ -8,6 +8,8 @@ import layers from './layers.config.mjs';
 import { buildLayerFile, buildEventsFile, buildFlowFile, writeJson, readJson, today } from './lib/util.mjs';
 import { countryAt } from './lib/geo.mjs';
 import { buildInsights } from './build-insights.mjs';
+import { updateEventHistory, updateTradeHistory } from './lib/history.mjs';
+import { comtradeImportsYear } from './lib/sources.mjs';
 
 const args = process.argv.slice(2);
 const eventsOnly = args.includes('--events');
@@ -44,6 +46,7 @@ for (const layer of selected) {
       notes: layer.notes,
     });
     await writeJson(`layers/${layer.id}.json`, file);
+    if (layer.history) console.log(`  history: ${await updateEventHistory(file, layer.history)} days`);
     manifest.layers[layer.id] = { latestYear: file.latestYear, updated: file.updated, countries: file.countries, ok: true };
     console.log(`  ✓ ${file.events ? `${file.events.length} events, ` : ''}${file.flows ? `${Object.keys(file.flows.years).length} years of flows, ` : ''}${file.countries} countries, latest year ${file.latestYear} (${Date.now() - t0}ms)`);
   } catch (err) {
@@ -56,6 +59,14 @@ for (const layer of selected) {
     console.error(`  ✗ ${layer.id}: ${err.stack ?? err}`);
     if (stillFresh) console.log(`::warning::${layer.id} couldn't refresh (${err.message ?? err}). Kept its data from ${prev.updated}; the run only fails if this lasts over a day.`);
   }
+}
+
+// Past years for the commodity trade layers, whose flows only cover the latest year.
+if (!eventsOnly) {
+  try {
+    const h = await updateTradeHistory(comtradeImportsYear);
+    if (h) console.log(`▶ trade history: ${h.years} years, ${h.panel} importers reported every year`);
+  } catch (err) { console.log(`::warning::Trade history is incomplete (${err.message ?? err}). The next run asks for the missing years.`); }
 }
 
 manifest.generated = today();

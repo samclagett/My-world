@@ -28,6 +28,8 @@ import { headlineLayer, loadTopics, saveTopics, topicPicker, topicStrip } from '
 import { CATEGORIES, type CategoryId } from './layers/categories';
 import type { GuideContext } from './features/guide';
 import { regionBody } from './features/region';
+import { historyModel, type HistoryScope } from './features/history';
+import { historyHtml, setupHistoryCharts } from './ui/history-chart';
 import { TOURS, tourCard, tourContext, tourList, type Tour } from './features/tours';
 import type { City } from './globe/engine';
 
@@ -119,6 +121,9 @@ const engine = new GlobeEngine(
 
 // Phone bottom sheet: the globe keeps its centre in the visible area above it.
 const sheet = setupSheet(sidebar, (h) => engine.setBottomInset(h));
+
+// Drag along any layer's history chart: the globe and the time slider follow.
+setupHistoryCharts(sidebar, (y) => setYear(y), () => renderAll());
 
 function onViewChange(pov: { lat: number; lng: number; altitude: number }) {
   writeHash(currentView());
@@ -265,7 +270,7 @@ function onAction(action: string, el: HTMLElement) {
       break;
     case 'detail-close':
       state.detail = null;
-      renderSide();
+      renderAll();
       break;
     case 'detail-all':
       state.detailAll = true;
@@ -451,7 +456,8 @@ function guideContext(): GuideContext {
 /** The years the active layers cover together (or null if none has a time series). */
 function timeRange(): [number, number] | null {
   let lo = Infinity, hi = -Infinity;
-  for (const id of state.active) {
+  // A layer open in its detail view counts too, so its chart works before it's turned on.
+  for (const id of state.detail ? [...state.active, state.detail] : state.active) {
     const l = state.loaded.get(id);
     const r = l && yearRange(l);
     if (!r) continue;
@@ -603,11 +609,22 @@ function sideBody(iso: string | null): { body?: string; extra?: string; intro?: 
   if (!iso && state.region && state.view === 'layers' && !state.topicsEditing) {
     const members = engine.allShapes().filter((f) => f.properties.region === state.region).map((f) => f.properties.iso);
     const pov = engine.pointOfView();
-    return { body: regionBody(state.region, members, activeLoaded(), name, pov.altitude < 1.25 ? 'Zoom in further for a single country and its cities.' : 'Zoom in for a single country, or out for the world.') };
+    return { body: regionBody(state.region, members, activeLoaded(), name, pov.altitude < 1.25 ? 'Zoom in further for a single country and its cities.' : 'Zoom in for a single country, or out for the world.', (id) => historyFor(id, { kind: 'region', name: state.region!, members }).html) };
   }
   const intro = !iso && state.view === 'layers' ? (state.topicsEditing ? topicPicker(state.topics, availableLayers(), !state.topics.length) + (state.topics.length ? '' : `<section class="card"><h3>Or take a guided tour</h3>${tourList()}</section>`) : topicStrip(state.topics) + `<details class="tours-d"><summary>Guided tours <span class="muted">(${TOURS.length})</span></summary>${tourList()}</details>`) : undefined;
   if (!ins) return { intro };
   return { intro, extra: whySection([...state.active].reverse(), iso, { insights: ins, defs: LAYERS_BY_ID, available: avail, active: state.active, countryName: name, open: state.whyOpen }) };
+}
+
+/** A layer's history chart, for the world, a region or a country. */
+function historyFor(id: string, scope: HistoryScope): { html: string; headline: boolean } {
+  const raw = state.loaded.get(id);
+  const name = (i: string) => engine.country(i)?.name ?? i;
+  const own = raw ? historyModel(raw, scope, name) : null;
+  // A country without data still gets the world's chart, below its card's own text.
+  const m = own ?? (raw && scope.kind === 'country' ? historyModel(raw, { kind: 'world' }, name) : null);
+  const html = historyHtml(m, state.year);
+  return { html: own || !html ? html : `<p class="small muted">The world, for comparison:</p>${html}`, headline: !!own?.headline };
 }
 
 /** The stand-in layer the Progress or Planet tab draws on the globe, if any. */
@@ -636,12 +653,12 @@ function detailView(): { eyebrow: string; title: string; body: string } | undefi
   const cat = CATEGORIES.find((c) => c.id === def.category);
   // A layer that's off is loaded for its detail view (it isn't drawn until it's turned on).
   if (!raw && !state.loading.has(def.id)) {
-    loadLayer(def).then((l) => { state.loaded.set(def.id, l); renderSide(); }).catch(() => {});
+    loadLayer(def).then((l) => { state.loaded.set(def.id, l); renderAll(); }).catch(() => {});
   }
   return {
     eyebrow: cat?.name ?? 'Layer',
     title: def.name,
-    body: detailBody({ ...guideContext(), def, layer: raw ? shown(raw) : null, on: state.active.includes(def.id), showAll: state.detailAll, rankMode: state.rankMode, estimatesOn: state.estimates }),
+    body: detailBody({ ...guideContext(), def, layer: raw ? shown(raw) : null, on: state.active.includes(def.id), showAll: state.detailAll, rankMode: state.rankMode, estimatesOn: state.estimates, history: historyFor(def.id, { kind: 'world' }).html }),
   };
 }
 
@@ -650,6 +667,7 @@ function renderSide() {
   const iso = state.selected ?? state.focus;
   renderSidebar(sidebar, {
     ...sideBody(iso),
+    history: (id) => historyFor(id, iso ? { kind: 'country', iso, name: engine.country(iso)?.name ?? iso } : { kind: 'world' }),
     detail: detailView(),
     guide: guideContext(),
     heading: !iso && state.region && state.view === 'layers' && !state.topicsEditing ? { eyebrow: 'In view', title: state.region } : undefined,

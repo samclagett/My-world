@@ -508,6 +508,34 @@ export async function comtradeFlows(chapter) {
   return { flows: byChapter.get(chapter) ?? [], meta: { published: null, citation: `UN Comtrade, ${year} imports as reported by the ${importers} biggest importing countries` } };
 }
 
+let comtradeReporters = null;
+
+/** One year's imports of every commodity chapter for a list of importers, in one request: Map(iso → { chapter: US$ }). */
+export async function comtradeImportsYear(year, isos) {
+  comtradeReporters ??= await comtradeCodes();
+  const want = new Set(isos);
+  const byIso = new Map();
+  const reporters = [...comtradeReporters].filter(([, iso]) => want.has(iso)).map(([code]) => code);
+  // At most 500 rows come back per request, so ask in groups of 60 importers (4 chapters each).
+  for (let i = 0; i < reporters.length; i += 60) {
+    await sleep(2100);
+    const group = reporters.slice(i, i + 60).join(',');
+    const json = await comtradeGet(`${COMTRADE}/public/v1/preview/C/A/HS?reporterCode=${group}&period=${year}&partnerCode=0&partner2Code=0&motCode=0&customsCode=C00&cmdCode=${COMTRADE_CHAPTERS.join(',')}&flowCode=M&includeDesc=false`);
+    const rows = json.data ?? [];
+    if (rows.length >= 500) throw new Error(`Comtrade ${year}: too many rows in one request`);
+    for (const d of rows) {
+      const iso = comtradeReporters.get(d.reporterCode);
+      const value = Number(d.primaryValue);
+      if (!iso || d.partnerCode !== 0 || !Number.isFinite(value)) continue;
+      if (!byIso.has(iso)) byIso.set(iso, {});
+      byIso.get(iso)[d.cmdCode] = value;
+    }
+  }
+  console.log(`  Comtrade ${year}: ${byIso.size} of ${isos.length} importers reported`);
+  if (byIso.size < 20) throw new Error(`Comtrade ${year}: only ${byIso.size} importers`);
+  return byIso;
+}
+
 /** ISO 2-letter → 3-letter country codes, from UN Comtrade's reference lists (no key). */
 let iso2Map = null;
 export function iso2to3() {

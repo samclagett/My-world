@@ -4,7 +4,7 @@ import type { LoadedLayer } from '../layers/types';
 import { esc } from '../ui/dom';
 import { median } from './insights';
 
-export function regionBody(region: string, members: string[], layers: LoadedLayer[], countryName: (iso: string) => string, cityNote: string): string {
+export function regionBody(region: string, members: string[], layers: LoadedLayer[], countryName: (iso: string) => string, cityNote: string, history: (id: string) => string): string {
   const cards = layers
     .filter((l) => !l.data.events && !l.flows)
     .map((l) => {
@@ -25,9 +25,11 @@ export function regionBody(region: string, members: string[], layers: LoadedLaye
             return `<p class="meta">Typical country here: <b class="${good}">${esc(l.format(regMed))}</b> ${esc(l.def.unit)}, ${word} the world’s ${esc(l.format(worldMed))}.</p>`;
           })()
         : '';
+      const hist = history(l.def.id);
       return `<section class="card" data-layer="${esc(l.def.id)}">
         <h3><button class="card-title" data-action="detail" data-id="${esc(l.def.id)}">${esc(l.def.shortName)} <span class="info" aria-hidden="true">ⓘ</span></button> <span class="muted small">${esc(l.data.latestYear)}</span></h3>
-        ${cmp}
+        ${hist}
+        ${hist ? '' : cmp}
         <ol class="toplist">${rows
           .map((r) => {
             const v = r.v?.[0] ?? r.e!.value;

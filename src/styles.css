@@ -98,10 +98,6 @@ button.chip:hover { color: var(--text); border-color: var(--accent); }
 .big .unit { font-size: 13px; font-weight: 500; color: var(--muted); text-shadow: none; letter-spacing: 0; }
 .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .rank { color: var(--text); font-weight: 700; }
-.trend { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.tr { font-weight: 700; font-size: 15px; display: flex; flex-direction: column; line-height: 1.15; }
-.tr small { font-weight: 400; font-size: 11px; color: var(--muted); }
-.tr.good { color: var(--good); } .tr.bad { color: var(--bad); } .tr.flat { color: var(--muted); }
 .toplist { list-style: none; margin: 6px 0 8px; padding: 0; counter-reset: n; }
 .toplist button { display: grid; grid-template-columns: 1fr 70px auto; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 5px 2px; text-align: left; border-radius: 8px; }
 .toplist button:hover { background: rgba(255, 255, 255, .05); }
@@ -380,6 +376,45 @@ body.menu-open .legends { left: 324px; }
 .tb-latest[hidden] { display: none; }
 /* While playing, the sidebar updates every step; skip its entrance animations so it doesn't flicker. */
 body.playing .card, body.playing .tl-bar span, body.playing .legend { animation: none; }
+
+/* ---------- History chart: tap or drag along it to read each year ---------- */
+.hist { margin: 4px 0 8px; }
+.h-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.h-year { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--warm); min-width: 34px; }
+.h-big { font-size: 28px; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.h-top .unit, .h-note { font-size: 12.5px; color: var(--muted); }
+.h-stats { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.h-stats li { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.h-stats b { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.h-stats b.good { color: var(--good); } .h-stats b.bad { color: var(--bad); }
+.h-stats span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Sideways drags move the year; up and down still scrolls the panel. */
+.h-plot { position: relative; margin-top: 6px; border-radius: 8px; cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; outline-offset: 2px; }
+.h-plot:focus-visible { outline: 2px solid var(--accent); }
+.h-plot svg { display: block; width: 100%; height: auto; overflow: visible; pointer-events: none; }
+.h-grid { stroke: rgba(255, 255, 255, .08); }
+.h-ylab, .h-xlab { font: 10px var(--font); fill: var(--muted); font-variant-numeric: tabular-nums; }
+.h-ylab { paint-order: stroke; stroke: rgba(8, 16, 34, .8); stroke-width: 3px; }
+.h-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.h-line.main { stroke: var(--accent); }
+.h-line.ref { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.h-band { fill: rgba(95, 227, 255, .15); }
+.h-pt { fill: var(--accent); }
+.h-bar { fill: rgba(95, 227, 255, .45); }
+.h-bar.on { fill: var(--warm); }
+.h-cur { stroke: var(--warm); stroke-width: 1.5; }
+.h-dot { stroke: var(--panel-solid); stroke-width: 2; }
+.h-dot.main { fill: var(--warm); }
+.h-dot.ref { fill: var(--muted); }
+.h-key { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.h-key span { display: inline-flex; align-items: center; gap: 5px; }
+.h-key i { width: 14px; height: 0; border-top: 2px solid var(--accent); }
+.h-key i.ref { border-top: 2px dashed var(--muted); }
+.h-key i.band { height: 9px; border: 0; border-radius: 2px; background: rgba(95, 227, 255, .25); }
+.h-foot { font-size: 11px; color: var(--muted); margin-top: 3px; }
+/* The same view redrawn for a new year doesn't replay its entrance animations. */
+.sidebar.steady .card, .sidebar.steady .tl-bar span, .sidebar:has(.scrubbing) .card, .sidebar:has(.scrubbing) .tl-bar span { animation: none; }
+.sidebar:has(.scrubbing) ~ .legends .legend { animation: none; }
 
 /* ---------- Toasts ---------- */
 .toasts { position: fixed; z-index: 60; top: calc(70px + var(--safe-top)); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; }

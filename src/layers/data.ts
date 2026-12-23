@@ -1,6 +1,6 @@
 // Loads layer data files and builds scales. Files are cached after the first load.
 import { scaleLinear, scaleLog, scaleSqrt } from 'd3-scale';
-import type { Flow, LayerDefinition, LayerFile, LoadedLayer } from './types';
+import type { Flow, LayerDefinition, LayerFile, LayerHistory, LoadedLayer } from './types';
 import { formatNumber } from './format';
 
 const cache = new Map<string, Promise<LoadedLayer>>();
@@ -57,12 +57,16 @@ export function flowYearAtOrBefore(data: LayerFile, year: number, tolerance = In
 export function loadLayer(def: LayerDefinition): Promise<LoadedLayer> {
   let p = cache.get(def.id);
   if (!p) {
+    // The history chart is an extra: without its file the layer still works.
+    const history = def.historyFile
+      ? fetch(dataUrl(def.historyFile)).then((r) => (r.ok ? (r.json() as Promise<LayerHistory>) : undefined)).catch(() => undefined)
+      : undefined;
     p = fetch(dataUrl(def.dataFile))
       .then((r) => {
         if (!r.ok) throw new Error(`Couldn't load ${def.name} (${r.status})`);
         return r.json() as Promise<LayerFile>;
       })
-      .then((data) => {
+      .then(async (data) => {
         const entries = Object.entries(data.values)
           .map(([iso, [value, year]]) => ({ iso, value, year }))
           .filter((e) => Number.isFinite(e.value));
@@ -88,6 +92,7 @@ export function loadLayer(def: LayerDefinition): Promise<LoadedLayer> {
           format: def.format ?? formatNumber,
           flows,
           flowYear,
+          history: await history,
         };
       });
     p.catch(() => cache.delete(def.id));

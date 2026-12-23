@@ -60,6 +60,11 @@ export interface LayerDefinition {
    * `valueNoun` says what each country's own number is (the `values` in the data file); `totalNoun` follows the world total.
    */
   flowText?: { out: string; in: string; verbOut: string; verbIn: string; valueNoun: string; totalNoun: string };
+  /**
+   * Path of a history file (data/history/...), for layers whose data file only holds the latest moment: live events
+   * and commodity trade. Feeds the history chart. Every other layer's chart uses its own series.
+   */
+  historyFile?: string;
   /** Has a year-by-year series (feeds the trends in the sidebar and the time slider). */
   timeSeries?: boolean;
   /**
@@ -131,6 +136,25 @@ export interface EventPoint {
   iso: string | null;
 }
 
+/** History kept outside the layer's own file (written by pipeline/lib/history.mjs). */
+export type LayerHistory =
+  | {
+      by: 'day';
+      /** 'happened': counted on the day they happened. 'current': everything listed that day. */
+      mode: 'happened' | 'current';
+      updated: string;
+      /** YYYY-MM-DD → how many, the strongest, and how many of each kind. */
+      days: Record<string, { n: number; max?: number; top?: string; kinds: Record<string, number> }>;
+    }
+  | {
+      by: 'year';
+      updated: string;
+      /** How many countries the totals add up (the same ones every year). */
+      panel: number;
+      totals: [number, number][];
+      series: Record<string, [number, number][]>;
+    };
+
 /** A layer with its data loaded and its scale worked out. Built by data.ts. */
 export interface LoadedLayer {
   def: LayerDefinition;
@@ -150,6 +174,7 @@ export interface LoadedLayer {
   /** Flow layers: the flows for the year on show, biggest first, and the year they're from. */
   flows?: Flow[];
   flowYear?: number;
+  history?: LayerHistory;
 }
 
 export interface Estimate {
