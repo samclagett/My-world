@@ -42,6 +42,9 @@ commodity layers ask the biggest importers first and only refresh every 25 days.
   the countries at a time; if you add a second, the earlier one switches to towers (tap its legend
   to swap them).
 - **Tap a country** to fly to it and see its numbers, rank and trend in the sidebar.
+- **History chart** (top of every layer's card): tap or drag along it to see any year's statistics. The globe,
+  the time slider and the other charts move to that year too. Arrow keys work as well. Live layers show each day
+  instead, and the commodity trade layers show yearly imports while their arcs stay on the latest year.
 - **Zoom in** and the sidebar shows whichever country is in the middle of the screen.
 - **How it connects** (under a country's numbers): each layer's causes and effects from the issue
   network, the country's own number on the linked issue, and whether the pattern holds across every

@@ -15,6 +15,11 @@ The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9
   `node pipeline/run.mjs --force` or naming the layer re-fetches. The Refresh data workflow takes the same args.
 - Time slider: `src/layers/time.ts` derives a year's view of a layer from its `series` (colour scale stays fixed).
   Set `timeSeries: true`, and `yearTolerance` for survey data measured every few years.
+- History charts: `src/features/history.ts` (what each layer's chart and per-year statistics say) and
+  `src/ui/history-chart.ts` (drawing, dragging). A layer with `timeSeries: true` gets one for free. Layers whose file only
+  holds the latest moment need `historyFile: 'history/<id>.json'`, written by `pipeline/lib/history.mjs`: set
+  `history: 'happened' | 'current'` on an events entry for daily counts; Comtrade past years are fetched there too.
+  While a chart is dragged, `renderSidebar` patches around it instead of replacing it (replacing drops the touch).
 - Country codes: ISO3 as used by Natural Earth `ADM0_A3` (Kosovo = KOS). Aliases live in `pipeline/lib/util.mjs`.
 - Pipeline scripts are plain Node ESM with no dependencies. A failing source must never delete existing data.
 - The repo is `samclagett/My-world` (capital M). Vite `base` is `./` so the site works at any path.

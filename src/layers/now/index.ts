@@ -10,6 +10,7 @@ export default defineLayer({
     'What is happening right now, from official sources only: WHO disease outbreak reports, UN and EU disaster alerts (orange and red), and significant earthquakes from the US Geological Survey. Kept separate from the measured data: these are reports, not statistics. Updated every 6 hours.',
   source: { name: 'WHO Disease Outbreak News, GDACS and USGS', url: 'https://www.who.int/emergencies/disease-outbreak-news' },
   dataFile: 'layers/now.json',
+  historyFile: 'history/now.json',
   updateFrequency: 'daily',
   unit: 'level',
   style: 'events',
