@@ -2,6 +2,7 @@
 // Event layers (kind: 'events') are points on the map instead of one number per country, and refresh every 6 hours.
 // Optional fields: maxYear (drop later years, e.g. projections), fromYear (start of the time series, default 1990),
 // refreshDays (slow sources: skip while the last good fetch is younger than this).
+// history (event layers): keep a daily count in data/history: 'happened' = by the day it happened, 'current' = what's listed each day.
 // Flow layers (kind: 'flows') are amounts moving between countries, drawn as animated arcs.
 import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows, leedsDoughnut, nowEvents } from './lib/sources.mjs';
 
@@ -401,6 +402,7 @@ export default [
     unit: 'magnitude',
     source: { name: 'U.S. Geological Survey (USGS) Earthquake Hazards Program', url: 'https://earthquake.usgs.gov/earthquakes/map/', licence: 'Public domain' },
     fetch: () => usgsEarthquakes(),
+    history: 'happened',
     minEvents: 20, // there are always far more than 20 M4.5+ quakes in a month; fewer means the feed is broken
     notes: 'Earthquakes of magnitude 4.5 and above in the past 30 days.',
   },
@@ -410,6 +412,7 @@ export default [
     unit: 'alert level',
     source: { name: 'Global Disaster Alert and Coordination System (GDACS: UN OCHA and European Commission JRC)', url: 'https://www.gdacs.org/', licence: 'Free to use with attribution' },
     fetch: () => gdacsEvents(),
+    history: 'current',
     minEvents: 1,
     notes: 'Current tropical cyclones, floods, volcanoes, droughts and wildfires, with GDACS alert levels.',
   },
@@ -419,6 +422,7 @@ export default [
     unit: 'level',
     source: { name: 'WHO Disease Outbreak News, GDACS and USGS', url: 'https://www.who.int/emergencies/disease-outbreak-news', licence: 'Free to use with attribution' },
     fetch: () => nowEvents(),
+    history: 'current',
     minEvents: 1,
     notes: 'Curated current events only: WHO disease outbreak reports (past 45 days), GDACS orange and red disaster alerts, USGS significant earthquakes (past 30 days) and, once its appname is approved, ReliefWeb current disasters. No news feeds.',
   },
