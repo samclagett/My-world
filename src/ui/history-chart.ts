@@ -44,7 +44,7 @@ function xTicks(m: HistoryModel): number[] {
   if (m.bars) return b - a < 6 ? [a, b] : [a, Math.round((a + b) / 2), b];
   const step = b - a > 45 ? 20 : b - a > 18 ? 10 : b - a > 9 ? 5 : 2;
   const mid: number[] = [];
-  for (let y = Math.ceil(a / step) * step; y < b; y += step) if (y - a >= step * 0.45 && b - y >= step * 0.45) mid.push(y);
+  for (let y = Math.ceil(a / step) * step; y < b; y += step) if (y - a >= step * 0.6 && b - y >= step * 0.6) mid.push(y);
   return [a, ...mid, b];
 }
 

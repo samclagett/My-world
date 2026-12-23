@@ -29,7 +29,7 @@ export function regionBody(region: string, members: string[], layers: LoadedLaye
       return `<section class="card" data-layer="${esc(l.def.id)}">
         <h3><button class="card-title" data-action="detail" data-id="${esc(l.def.id)}">${esc(l.def.shortName)} <span class="info" aria-hidden="true">ⓘ</span></button> <span class="muted small">${esc(l.data.latestYear)}</span></h3>
         ${hist}
-        ${cmp}
+        ${hist ? '' : cmp}
         <ol class="toplist">${rows
           .map((r) => {
             const v = r.v?.[0] ?? r.e!.value;

@@ -623,7 +623,8 @@ function historyFor(id: string, scope: HistoryScope): { html: string; headline: 
   const own = raw ? historyModel(raw, scope, name) : null;
   // A country without data still gets the world's chart, below its card's own text.
   const m = own ?? (raw && scope.kind === 'country' ? historyModel(raw, { kind: 'world' }, name) : null);
-  return { html: historyHtml(m, state.year), headline: !!own?.headline };
+  const html = historyHtml(m, state.year);
+  return { html: own || !html ? html : `<p class="small muted">The world, for comparison:</p>${html}`, headline: !!own?.headline };
 }
 
 /** The stand-in layer the Progress or Planet tab draws on the globe, if any. */
