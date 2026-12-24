@@ -11,13 +11,14 @@ import type { CategoryId } from './categories';
  * - rings:      pulsing rings and a glowing hotspot at each country's centre
  * - events:     live events at their exact location (earthquakes, cyclones...): a glowing dot each,
  *               with pulsing rings on the strongest. Older events fade. Needs an events data file.
+ * - bubbles:    a flat circle at each country's centre, its area showing the value (a display style, see layers/display.ts)
  * - flows:      animated arcs streaming from one country to another (trade, refugees...). Width and brightness
  *               show size. Tap a country to see only its flows. Needs a flows data file.
  *
  * Only one layer at a time can colour the countries. When two country-colour layers are stacked,
  * the most recently added one keeps the colours and the other switches to bars automatically.
  */
-export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings' | 'events' | 'flows';
+export type RenderStyle = 'choropleth' | 'extruded' | 'bars' | 'rings' | 'events' | 'flows' | 'bubbles';
 
 export type ScaleType = 'linear' | 'sqrt' | 'log';
 
@@ -169,6 +170,11 @@ export interface LoadedLayer {
   format: (v: number) => string;
   /** Best estimates for countries with no data (see `gapFill`): ISO3 → value, year, and how many neighbours it's from. */
   estimates?: Record<string, Estimate>;
+  /** Display styles (layers/display.ts): how much taller and thinner towers are than normal. */
+  towerScale?: number;
+  towerRadius?: number;
+  /** Heights or sizes run from the lowest country to the highest, not from zero. */
+  stretched?: boolean;
   /** Set when the colours show rank (fifths) instead of value: the value where each fifth starts. */
   bands?: number[];
   /** Flow layers: the flows for the year on show, biggest first, and the year they're from. */

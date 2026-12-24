@@ -512,13 +512,23 @@ export class GlobeEngine {
           iso,
           lat: lat + offset[0],
           lng: lng + offset[1] / Math.max(0.2, Math.cos(lat * DEG)),
-          alt: baseAlt + 0.01 + t * 0.14,
+          alt: baseAlt + 0.01 + t * 0.14 * (l.towerScale ?? 1),
           color: l.color(v),
-          radius: this.quality === 'high' ? 0.45 : 0.6,
+          radius: l.towerRadius ?? (this.quality === 'high' ? 0.45 : 0.6),
           layerId: l.def.id,
         });
       }
     });
+    // Bubbles: a flat disc per country whose area shows the value. Biggest drawn first so small ones stay visible on top.
+    for (const l of this.layers.filter((x) => this.styles.get(x.def.id) === 'bubbles')) {
+      const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);
+      list.forEach((r, k) => {
+        const c = this.places.get(r.iso);
+        if (!c) return;
+        const t = Math.max(0, l.t(r.value));
+        bars.push({ kind: 'bar', iso: r.iso, lat: c.lat, lng: c.lng, alt: 0.004 + k * 0.00002, color: withAlpha(l.color(r.value), 0.8), radius: 0.35 + Math.sqrt(t) * 3.6, layerId: l.def.id });
+      });
+    }
     this.globe.pointsData(bars);
 
     const ringLayers = this.layers.filter((l) => this.styles.get(l.def.id) === 'rings');
@@ -703,10 +713,14 @@ export class GlobeEngine {
         const est = v === undefined ? top.estimates?.[c.iso] : undefined;
         if (v === undefined && !est) continue;
         seen.add(c.iso);
+        // Zoomed out in the Numbers style, just the number (names would crowd it); closer, name and number.
+        const far = this.globe.pointOfView().altitude > 1.35;
+        const num = v !== undefined ? top.format(v) : `≈${top.format(est!.value)}`;
         labels.push({
           iso: c.iso, lat: c.lat, lng: c.lng,
-          text: v !== undefined ? `${c.name} ${top.format(v)}` : `${c.name} ≈${top.format(est!.value)}`,
-          size: 0.75, color: v !== undefined ? THEME.label : 'rgba(200, 215, 240, 0.6)', alt: 0.015 + this.labelLift(c),
+          text: far ? num : `${c.name} ${num}`,
+          size: far ? Math.min(1.9, 0.6 * this.globe.pointOfView().altitude) : 0.75,
+          color: v !== undefined ? THEME.label : 'rgba(200, 215, 240, 0.6)', alt: 0.015 + this.labelLift(c) + this.towerTop(top, c.iso),
         });
       }
     }
@@ -753,6 +767,15 @@ export class GlobeEngine {
   private zoomTimer = 0;
   private zoomKey = '';
   private zoomLabelsOn = true;
+  /** "Numbers" display style: label countries with their number at every zoom, not just close up. */
+  private numbersOn = false;
+
+  setNumbers(on: boolean) {
+    if (on === this.numbersOn) return;
+    this.numbersOn = on;
+    this.zoomKey = '';
+    this.renderLabels();
+  }
 
   setZoomLabels(on: boolean) {
     this.zoomLabelsOn = on;
@@ -770,11 +793,11 @@ export class GlobeEngine {
 
   /** The countries in view when zoomed in, biggest first (none when zoomed out). */
   private zoomLabelSet(): Place[] {
-    if (!this.zoomLabelsOn) return [];
+    if (!this.zoomLabelsOn && !this.numbersOn) return [];
     const pov = this.globe.pointOfView();
-    if (pov.altitude > 1.35) return [];
-    const radius = 12 + pov.altitude * 26; // degrees of arc from the centre of the view
-    const max = this.quality === 'high' ? 40 : 22;
+    if (pov.altitude > 1.35 && !this.numbersOn) return [];
+    const radius = Math.min(68, 12 + pov.altitude * 26); // degrees of arc from the centre of the view
+    const max = this.numbersOn && pov.altitude > 1.35 ? (this.quality === 'high' ? 34 : 22) : this.quality === 'high' ? 40 : 22;
     const out: { p: Place; d: number; size: number }[] = [];
     for (const f of this.countries) {
       const p = this.places.get(f.properties.iso);
@@ -784,6 +807,13 @@ export class GlobeEngine {
     }
     // At city level, fewer country labels so the cities can be read.
     return out.sort((a, b) => b.size - a.size).slice(0, pov.altitude <= GlobeEngine.CITY_ALT ? 8 : max).map((x) => x.p);
+  }
+
+  /** Height of a country's tower (spikes style), so its label sits on top. */
+  private towerTop(l: LoadedLayer, iso: string): number {
+    if (this.styles.get(l.def.id) !== 'bars') return 0;
+    const v = l.data.values[iso]?.[0];
+    return v === undefined ? 0 : 0.01 + l.t(v) * 0.14 * (l.towerScale ?? 1);
   }
 
   /** Lift labels above extruded countries so they don't get buried. */
