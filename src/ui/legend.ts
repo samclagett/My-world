@@ -85,7 +85,7 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
           <button class="icon-btn small lg-remove" aria-label="Turn off ${esc(l.def.name)}">✕</button>
         </div>
         ${scale}
-        ${l.stretched ? `<p class="lg-note">${p.display === 'spikes' ? 'Spike height' : 'Circle size'} runs from the lowest country to the highest.</p>` : ''}
+        ${l.stretched ? `<p class="lg-note">${p.display === 'spikes' ? 'Spike height' : p.display === 'bubbles' ? 'Circle size' : 'Height'} runs from the lowest country to the highest.</p>` : ''}
         ${canRank ? `<div class="lg-mode"><button class="${p.rankMode ? '' : 'on'}" data-rank="0">By value</button><button class="${p.rankMode ? 'on' : ''}" data-rank="1">By rank</button>${p.rankMode ? `<span>${esc(l.def.unit)} · five equal groups of countries</span>` : ''}</div>` : ''}
         ${downgraded ? `<button class="link small lg-top">Shown as towers so the country colours stay readable. Tap to colour countries by this instead.</button>` : ''}
         <div class="lg-mini">${esc(l.data.events ? 'Live' : String(l.flowYear ?? l.data.latestYear))} · ${esc(abbrevSource(src.name || l.def.source.name))}</div>

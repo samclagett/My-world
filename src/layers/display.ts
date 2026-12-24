@@ -12,8 +12,8 @@ import { BANDS, byRank } from './rank';
 export type DisplayStyle = 'colour' | 'traffic' | 'spikes' | 'bubbles' | 'numbers';
 
 export const DISPLAY_STYLES: { id: DisplayStyle; label: string; hint: string }[] = [
-  { id: 'colour', label: 'Colour', hint: 'Each layer’s own look' },
   { id: 'traffic', label: 'Good / bad', hint: 'Five bold colours, red = worst, green = best' },
+  { id: 'colour', label: 'Colour', hint: 'Each layer’s own look' },
   { id: 'spikes', label: 'Spikes', hint: 'Taller spike = bigger number' },
   { id: 'bubbles', label: 'Bubbles', hint: 'Bigger circle = bigger number' },
   { id: 'numbers', label: 'Numbers', hint: 'Every country’s number on the globe' },
@@ -35,15 +35,18 @@ export function displayTarget(layers: LoadedLayer[]): string | null {
 }
 
 export function applyDisplay(l: LoadedLayer, style: DisplayStyle): LoadedLayer {
-  if (style === 'colour' || l.data.events || l.flows) return l;
+  if (l.data.events || l.flows) return l;
+  // Raised countries: height stretches from the lowest country to the highest (Sam wanted them more extreme).
+  if (style === 'colour') return l.def.style === 'extruded' ? { ...l, t: stretch(l), stretched: true } : l;
+  const flat = l.def.style === 'extruded' ? 'extruded' : 'choropleth';
   if (style === 'traffic' || style === 'numbers') {
     const ranked = byRank(l);
-    if (!ranked.bands) return { ...l, def: { ...l.def, style: 'choropleth' } };
+    if (!ranked.bands) return { ...l, def: { ...l.def, style: flat } };
     // Worst fifth red … best fifth green. Bands go lowest value → highest, so flip when lower is better.
     let colors = l.def.higherIsBetter === undefined ? LOW_HIGH : GOOD_BAD;
     if (l.def.higherIsBetter === false) colors = [...colors].reverse();
     const palette = stepped(colors);
-    return { ...ranked, def: { ...l.def, style: 'choropleth', scale: { ...l.def.scale, palette } }, color: (v: number) => palette(ranked.t(v)) };
+    return { ...ranked, def: { ...l.def, style: flat, scale: { ...l.def.scale, palette } }, color: (v: number) => palette(ranked.t(v)) };
   }
   // Spikes and bubbles stretch from the lowest country to the highest, so differences show even when every
   // country is, say, between 55 and 85 years. The legend says so.
