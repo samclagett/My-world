@@ -475,7 +475,7 @@ export class GlobeEngine {
     if (!owner || this.styles.get(owner.def.id) !== 'extruded') return base;
     const v = this.value(owner, iso);
     if (v === undefined) return base;
-    return base + owner.t(v) * 0.06;
+    return base + owner.t(v) * 0.18;
   }
 
   private refreshPolygons() {

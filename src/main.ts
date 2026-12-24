@@ -37,10 +37,10 @@ import type { City } from './globe/engine';
 // Display settings, kept in this browser.
 const SETTINGS_KEY = 'myworld.settings';
 const savedSettings = (() => {
-  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { rankMode?: boolean; estimates?: boolean; zoomLabels?: boolean; look?: 'infographic' | 'realistic'; display?: DisplayStyle }; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { rankMode?: boolean; estimates?: boolean; zoomLabels?: boolean; look?: 'infographic' | 'realistic'; display?: DisplayStyle; displayV?: number }; } catch { return {}; }
 })();
 function saveSettings() {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ rankMode: state.rankMode, estimates: state.estimates, zoomLabels: state.zoomLabels, look: state.look, display: state.display })); } catch { /* private mode */ }
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ rankMode: state.rankMode, estimates: state.estimates, zoomLabels: state.zoomLabels, look: state.look, display: state.display, displayV: 2 })); } catch { /* private mode */ }
 }
 const storedTopics = loadTopics();
 // Read the link before the globe starts writing its own view into the address bar.
@@ -91,7 +91,8 @@ const state = {
   /** Globe look: dark infographic or satellite. */
   look: (savedSettings.look ?? 'infographic') as 'infographic' | 'realistic',
   /** How the top country layer is drawn: its own look, good/bad colours, spikes, bubbles or numbers. */
-  display: (DISPLAY_STYLES.some((d) => d.id === savedSettings.display) ? savedSettings.display : 'colour') as DisplayStyle,
+  // Good / bad is the default (Sam, 2026-12-24); choices saved before that change are reset once (displayV).
+  display: (savedSettings.displayV === 2 && DISPLAY_STYLES.some((d) => d.id === savedSettings.display) ? savedSettings.display : 'traffic') as DisplayStyle,
   /** Guided tour on show: which, which stop, and whether it moves on by itself. */
   tour: null as { tour: Tour; i: number; playing: boolean } | null,
 };
