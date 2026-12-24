@@ -22,6 +22,7 @@ import { setupSheet } from './ui/sheet';
 import { viewStore, type SavedView, type ViewState } from './features/saved-views';
 import { readHash, writeHash } from './features/url-state';
 import { byRank } from './layers/rank';
+import { DISPLAY_STYLES, applyDisplay, displayTarget, type DisplayStyle } from './layers/display';
 import { setPlaceRegions, withEstimates } from './layers/estimates';
 import { detailBody } from './features/layer-detail';
 import { headlineLayer, loadTopics, saveTopics, topicPicker, topicStrip } from './features/topics';
@@ -36,10 +37,10 @@ import type { City } from './globe/engine';
 // Display settings, kept in this browser.
 const SETTINGS_KEY = 'myworld.settings';
 const savedSettings = (() => {
-  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { rankMode?: boolean; estimates?: boolean; zoomLabels?: boolean; look?: 'infographic' | 'realistic' }; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { rankMode?: boolean; estimates?: boolean; zoomLabels?: boolean; look?: 'infographic' | 'realistic'; display?: DisplayStyle }; } catch { return {}; }
 })();
 function saveSettings() {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ rankMode: state.rankMode, estimates: state.estimates, zoomLabels: state.zoomLabels, look: state.look })); } catch { /* private mode */ }
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ rankMode: state.rankMode, estimates: state.estimates, zoomLabels: state.zoomLabels, look: state.look, display: state.display })); } catch { /* private mode */ }
 }
 const storedTopics = loadTopics();
 // Read the link before the globe starts writing its own view into the address bar.
@@ -89,6 +90,8 @@ const state = {
   region: null as string | null,
   /** Globe look: dark infographic or satellite. */
   look: (savedSettings.look ?? 'infographic') as 'infographic' | 'realistic',
+  /** How the top country layer is drawn: its own look, good/bad colours, spikes, bubbles or numbers. */
+  display: (DISPLAY_STYLES.some((d) => d.id === savedSettings.display) ? savedSettings.display : 'colour') as DisplayStyle,
   /** Guided tour on show: which, which stop, and whether it moves on by itself. */
   tour: null as { tour: Tour; i: number; playing: boolean } | null,
 };
@@ -105,7 +108,27 @@ const menu = createMenuHost();
 const sidebar = el('aside', 'panel sidebar');
 const legends = el('div', 'legends');
 const timebar = createTimeSlider();
-app.append(topbar, menu, sidebar, legends, timebar);
+// Display style picker: try different ways of drawing the numbers (see layers/display.ts).
+const displaybar = el('nav', 'displaybar');
+displaybar.setAttribute('aria-label', 'How the numbers are drawn');
+displaybar.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-display]');
+  if (!b) return;
+  state.display = b.dataset.display as DisplayStyle;
+  saveSettings();
+  renderAll();
+  const d = DISPLAY_STYLES.find((x) => x.id === state.display);
+  if (d) toast(`${d.label}: ${d.hint}`);
+});
+app.append(topbar, menu, sidebar, legends, timebar, displaybar);
+
+function renderDisplayBar(layers: LoadedLayer[]) {
+  const target = displayTarget(layers);
+  displaybar.hidden = !target;
+  document.body.classList.toggle('has-displaybar', !!target);
+  if (!target) return;
+  displaybar.innerHTML = `<span class="db-label">Show as</span>${DISPLAY_STYLES.map((d) => `<button data-display="${d.id}" class="${d.id === state.display ? 'on' : ''}" title="${d.hint}">${d.label}</button>`).join('')}`;
+}
 
 // ---------- Globe ----------
 const initialQuality: Quality = state.qualitySetting === 'auto' ? guessQuality() : state.qualitySetting;
@@ -545,7 +568,8 @@ function activeLoaded(): LoadedLayer[] {
   return state.active
     .map((id) => state.loaded.get(id))
     .filter((l): l is LoadedLayer => !!l)
-    .map((l) => shown(l));
+    .map((l) => shown(l))
+    .map((l, _i, all) => (l.def.id === displayTarget(all) ? applyDisplay(l, state.display) : l));
 }
 
 /** A layer as it's shown: at the slider's year, with or without estimates, coloured by value or rank. */
@@ -705,7 +729,10 @@ function renderAll() {
   engine.setThreads(threads());
   renderMenu();
   renderSide();
+  engine.setNumbers(state.display === 'numbers' && !!displayTarget(layers));
+  renderDisplayBar(layers);
   renderLegends(legends, {
+    display: state.display,
     layers: shown,
     styleOf: (id) => engine.styleOf(id),
     onRemove: (id) => {

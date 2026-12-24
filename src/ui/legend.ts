@@ -12,6 +12,7 @@ const STYLE_LABEL: Record<RenderStyle, string> = {
   rings: 'pulsing hotspots',
   events: 'live events',
   flows: 'animated flows',
+  bubbles: 'circles sized by value',
 };
 
 export interface LegendProps {
@@ -20,6 +21,8 @@ export interface LegendProps {
   onRemove: (id: string) => void;
   onBringToTop: (id: string) => void;
   onDetail: (id: string) => void;
+  /** The display style; only 'colour' offers By value / By rank. */
+  display: string;
   /** Colour by rank (fifths) instead of value. */
   rankMode: boolean;
   onRankMode: (on: boolean) => void;
@@ -64,11 +67,13 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
         ? l.bands.map((_, i) => `${l.def.scale.palette((i + 0.5) / l.bands!.length)} ${(i / l.bands!.length) * 100}% ${((i + 1) / l.bands!.length) * 100}%`).join(',')
         : Array.from({ length: 9 }, (_, i) => l.def.scale.palette(i / 8)).join(',');
       const [lo, hi] = l.domain;
-      const canRank = !l.data.events && !l.flows && !l.def.categories && l.ranked.length >= 10;
+      const canRank = p.display === 'colour' && !l.data.events && !l.flows && !l.def.categories && l.ranked.length >= 10;
       const scale = l.def.categories
         ? `<div class="lg-cats">${l.def.categories.map((c) => `<span><i style="background:${c.color}"></i>${esc(c.label)}</span>`).join('')}</div>`
         : `<div class="lg-bar" style="background:linear-gradient(90deg,${stops})">${marksHtml(l, p.marks)}</div>
-        ${l.bands
+        ${l.bands && p.display === 'traffic' && l.def.higherIsBetter !== undefined
+          ? `<div class="lg-scale"><span>worst fifth</span><span>${esc(l.def.unit)}</span><span>best fifth</span></div>`
+          : l.bands
           ? `<div class="lg-scale bands">${l.bands.map((b, i) => `<span>${i === 0 ? 'lowest' : esc(l.format(b))}</span>`).join('')}</div>`
           : `<div class="lg-scale"><span>${esc(l.format(lo))}</span><span>${esc(l.flows ? `${l.def.unit === 'US$' ? 'US$ a year' : l.def.unit} per arc` : l.def.unit)}</span><span>${esc(l.format(hi))}${l.data.events ? '' : '+'}</span></div>`}`;
       const src = l.data.source;
@@ -80,6 +85,7 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
           <button class="icon-btn small lg-remove" aria-label="Turn off ${esc(l.def.name)}">✕</button>
         </div>
         ${scale}
+        ${l.stretched ? `<p class="lg-note">${p.display === 'spikes' ? 'Spike height' : 'Circle size'} runs from the lowest country to the highest.</p>` : ''}
         ${canRank ? `<div class="lg-mode"><button class="${p.rankMode ? '' : 'on'}" data-rank="0">By value</button><button class="${p.rankMode ? 'on' : ''}" data-rank="1">By rank</button>${p.rankMode ? `<span>${esc(l.def.unit)} · five equal groups of countries</span>` : ''}</div>` : ''}
         ${downgraded ? `<button class="link small lg-top">Shown as towers so the country colours stay readable. Tap to colour countries by this instead.</button>` : ''}
         <div class="lg-mini">${esc(l.data.events ? 'Live' : String(l.flowYear ?? l.data.latestYear))} · ${esc(abbrevSource(src.name || l.def.source.name))}</div>
