@@ -107,9 +107,10 @@ export const today = () => new Date().toISOString().slice(0, 10);
  *   id, unit, latestYear, updated, source: {...},
  *   values: { ISO: [value, year] },      // most recent value per country
  *   series: { ISO: [[year, value], ...] } // from `fromYear` onwards (for trends)
+ *   regions: { world, list: [...] }       // only when the source gives one number per world region, not per country
  * }
  */
-export function buildLayerFile({ id, unit, source, rows, fromYear = 1990, maxYear = Infinity, notes }) {
+export function buildLayerFile({ id, unit, source, rows, regions, fromYear = 1990, maxYear = Infinity, notes }) {
   const byIso = new Map();
   for (const r of rows) {
     const iso = normaliseIso(r.iso);
@@ -131,7 +132,7 @@ export function buildLayerFile({ id, unit, source, rows, fromYear = 1990, maxYea
   }
   const countries = Object.keys(values).length;
   if (countries < 50) throw new Error(`${id}: only ${countries} countries found, refusing to write (source format may have changed)`);
-  return { id, unit, latestYear, updated: today(), source, notes, countries, values, series };
+  return { id, unit, latestYear, updated: today(), source, notes, countries, values, series, ...(regions ? { regions } : {}) };
 }
 
 /**

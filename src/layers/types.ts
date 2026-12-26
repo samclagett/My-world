@@ -99,11 +99,19 @@ export interface LayerFile {
   values: Record<string, [number, number]>;
   /** ISO3 → [[year, value], ...] */
   series: Record<string, [number, number][]>;
+  /**
+   * Only for sources that give one number per world region. `values` then holds each region's number for all of its
+   * countries, so the globe can be coloured, but nothing ranks countries or calls it a country's own number.
+   */
+  regions?: { world: { value: number; people?: number }; list: WorldRegion[] };
   /** Event layers only: every event, strongest first. */
   events?: EventPoint[];
   /** Flow layers only. */
   flows?: FlowData;
 }
+
+/** One world region's number, highest first in the list. `lat`/`lng` is where its label goes. */
+export interface WorldRegion { name: string; value: number; people?: number; lat: number; lng: number; members: string[] }
 
 /**
  * Flows, packed small: `codes` lists the countries once, and each year's flows are a flat list of

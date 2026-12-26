@@ -21,6 +21,7 @@ export const PALETTES = {
   health: ramp('#06222a', '#0f5b63', '#14b8a6', '#5eead4', '#e0fffa'),
   education: ramp('#0c1a33', '#1e3a6e', '#3b74c4', '#93c5fd', '#eaf4ff'),
   prison: ramp('#1a1f2b', '#3d4659', '#7c879c', '#cbd5e1', '#ffffff'),
+  slavery: ramp('#2a0f2e', '#6d1f4f', '#b8325a', '#ff6b4a', '#ffd08a'),
   crime: ramp('#ffd0a8', '#ff8a5c', '#ef4444', '#b0102a'),
   trade: ramp('#221a06', '#6b520e', '#c9a227', '#fcd34d', '#fff6cc'),
   // Flow arcs are drawn over the dark globe, so these start bright enough to see even for small flows.

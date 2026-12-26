@@ -41,6 +41,7 @@ for (const layer of selected) {
       unit: layer.unit,
       source,
       rows: result.rows,
+      regions: result.regions,
       maxYear: layer.maxYear,
       fromYear: layer.fromYear,
       notes: layer.notes,
