@@ -4,7 +4,7 @@ import { PALETTES } from '../palettes';
 // No `higherIsBetter`: more victims found can mean more trafficking or better police work, so it isn't good or bad.
 export default defineLayer({
   id: 'trafficking-victims',
-  name: 'Organised crime: human trafficking victims found',
+  name: 'Human trafficking victims found',
   shortName: 'Trafficking victims found',
   category: 'organised-crime',
   description:
