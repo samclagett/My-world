@@ -34,6 +34,7 @@ The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9
 - Readability (PR 9): `gapFill: 'similar' | 'region'` on a layer allows best estimates (`src/layers/estimates.ts`),
   drawn faded and marked ≈, never ranked or used in Progress/Compare. Rank colours (fifths) are `src/layers/rank.ts`.
   Layer details, best/worst guide and topics live in `src/features/{layer-detail,guide,topics}.ts`.
+- Display styles ("Show numbers as" in Settings, `src/layers/display.ts`): Good / bad (default), Colour, Spikes, Bubbles, Numbers.
 - Phase 5: tours in `src/features/tours.ts` (words by hand, numbers read live from insights.json); zoom ladder
   region step `src/features/region.ts`, city level from `data/geo/cities.json` (`node pipeline/build-cities.mjs`);
   the "Now" events layer (WHO DON, GDACS orange/red, USGS significant, ReliefWeb if the `RELIEFWEB_APPNAME`

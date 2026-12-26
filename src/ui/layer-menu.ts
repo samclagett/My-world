@@ -1,3 +1,4 @@
+import { DISPLAY_STYLES, type DisplayStyle } from '../layers/display';
 // The layer menu: a compact list of layer names grouped by W2GAFA category (tap a name to turn it on),
 // a search box, saved views and settings. Descriptions and sources live in each layer's detail view.
 import { layersByCategory } from '../layers/registry';
@@ -18,6 +19,8 @@ export interface LayerMenuProps {
   zoomLabels: boolean;
   look: 'infographic' | 'realistic';
   onLook: (look: 'infographic' | 'realistic') => void;
+  display: DisplayStyle;
+  onDisplay: (d: DisplayStyle) => void;
   onTour: (id: string) => void;
   onToggle: (id: string) => void;
   onQuality: (q: QualitySetting) => void;
@@ -93,6 +96,11 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
 
       <details class="grp sub" data-cat="_settings"${openGroups.has('_settings') ? ' open' : ''}>
         <summary><span class="g-name">Settings</span></summary>
+        <p class="set-label">Show numbers as</p>
+        <div class="seg disp-seg" role="radiogroup" aria-label="How the numbers are drawn">
+          ${DISPLAY_STYLES.map((d) => `<button role="radio" aria-checked="${p.display === d.id}" class="${p.display === d.id ? 'on' : ''}" data-display="${d.id}">${d.label}</button>`).join('')}
+        </div>
+        <p class="muted small">${DISPLAY_STYLES.find((d) => d.id === p.display)?.hint ?? ''}</p>
         <p class="set-label">Visual quality</p>
         <div class="seg q-seg" role="radiogroup">
           ${(['auto', 'high', 'low'] as const)
@@ -116,6 +124,7 @@ export function renderLayerMenu(host: HTMLElement, p: LayerMenuProps) {
   host.querySelectorAll<HTMLButtonElement>('.look-seg button').forEach((b) => b.addEventListener('click', () => p.onLook(b.dataset.look as 'infographic' | 'realistic')));
   host.querySelectorAll<HTMLButtonElement>('.tour-pick').forEach((b) => b.addEventListener('click', () => p.onTour(b.dataset.id!)));
   host.querySelectorAll<HTMLButtonElement>('.q-seg button').forEach((b) => b.addEventListener('click', () => p.onQuality(b.dataset.q as QualitySetting)));
+  host.querySelectorAll<HTMLButtonElement>('.disp-seg button').forEach((b) => b.addEventListener('click', () => p.onDisplay(b.dataset.display as DisplayStyle)));
   host.querySelectorAll<HTMLInputElement>('[data-set]').forEach((i) => i.addEventListener('change', () => p.onSetting(i.dataset.set as 'estimates' | 'zoomLabels', i.checked)));
   host.querySelectorAll<HTMLDetailsElement>('details.grp').forEach((d) =>
     d.addEventListener('toggle', () => {

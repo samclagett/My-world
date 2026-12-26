@@ -109,27 +109,7 @@ const menu = createMenuHost();
 const sidebar = el('aside', 'panel sidebar');
 const legends = el('div', 'legends');
 const timebar = createTimeSlider();
-// Display style picker: try different ways of drawing the numbers (see layers/display.ts).
-const displaybar = el('nav', 'displaybar');
-displaybar.setAttribute('aria-label', 'How the numbers are drawn');
-displaybar.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-display]');
-  if (!b) return;
-  state.display = b.dataset.display as DisplayStyle;
-  saveSettings();
-  renderAll();
-  const d = DISPLAY_STYLES.find((x) => x.id === state.display);
-  if (d) toast(`${d.label}: ${d.hint}`);
-});
-app.append(topbar, menu, sidebar, legends, timebar, displaybar);
-
-function renderDisplayBar(layers: LoadedLayer[]) {
-  const target = displayTarget(layers);
-  displaybar.hidden = !target;
-  document.body.classList.toggle('has-displaybar', !!target);
-  if (!target) return;
-  displaybar.innerHTML = `<span class="db-label">Show as</span>${DISPLAY_STYLES.map((d) => `<button data-display="${d.id}" class="${d.id === state.display ? 'on' : ''}" title="${d.hint}">${d.label}</button>`).join('')}`;
-}
+app.append(topbar, menu, sidebar, legends, timebar);
 
 // ---------- Globe ----------
 const initialQuality: Quality = state.qualitySetting === 'auto' ? guessQuality() : state.qualitySetting;
@@ -594,6 +574,8 @@ function renderMenu() {
     zoomLabels: state.zoomLabels,
     look: state.look,
     onLook: setLook,
+    display: state.display,
+    onDisplay: (d) => { state.display = d; saveSettings(); renderAll(); },
     onTour: (id) => { const t = TOURS.find((x) => x.id === id); if (t) startTour(t); },
     onToggle: toggleLayer,
     onQuality: setQuality,
@@ -731,7 +713,6 @@ function renderAll() {
   renderMenu();
   renderSide();
   engine.setNumbers(state.display === 'numbers' && !!displayTarget(layers));
-  renderDisplayBar(layers);
   renderLegends(legends, {
     display: state.display,
     layers: shown,
