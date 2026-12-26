@@ -1,5 +1,6 @@
 // Source adapters. Each returns { rows: [{iso, year, value}], meta: {...} }.
 import { fetchText, fetchJson, parseCsv, readJson } from './util.mjs';
+import { ILO_REGIONS, M49_TO_ISO } from './regions.mjs';
 
 /**
  * Our World in Data "grapher" charts.
@@ -135,6 +136,80 @@ export async function unhcrRefugees(side, { fromYear = 1990, column = 'refugees'
     return { iso, year: Number(year), value };
   });
   return { rows, meta: { published: null, citation: 'UNHCR Refugee Data Finder' } };
+}
+
+/**
+ * UN SDG Global Database (UN Statistics Division), no key. https://unstats.un.org/sdgs/dataportal
+ * Free to copy and share with credit: https://data.un.org/Host.aspx?Content=UNdataUse
+ * A series is split by age, sex and so on; `total` names the dimensions and the code that means "everyone" in each.
+ */
+export async function unSdg(series, { total = { Age: 'ALLAGE', Sex: 'BOTHSEX' } } = {}) {
+  const base = `https://unstats.un.org/SDGAPI/v1/sdg/Series/Data?seriesCode=${series}&pageSize=5000`;
+  const rows = [];
+  let page = 1;
+  let pages = 1;
+  let title = null;
+  let unit = null;
+  do {
+    const json = await fetchJson(`${base}&page=${page}`, { timeoutMs: 120_000 });
+    const data = json.data ?? [];
+    if (page === 1) {
+      if (!data.length) throw new Error(`UN SDG ${series}: no data in ${JSON.stringify(json).slice(0, 200)}`);
+      title = data[0].seriesDescription ?? null;
+      unit = data[0].attributes?.Units ?? null;
+      console.log(`  ${title} (${unit}); ${json.totalElements} values, dimensions ${JSON.stringify(data[0].dimensions)}`);
+    }
+    pages = Number(json.totalPages ?? 1);
+    for (const d of data) {
+      const iso = M49_TO_ISO.get(Number(d.geoAreaCode));
+      const dims = d.dimensions ?? {};
+      if (!iso || Object.entries(total).some(([k, v]) => k in dims && dims[k] !== v)) continue;
+      // Values are text and can be "NaN" or "<0.1"; anything that isn't a plain number is left out.
+      const value = d.value === '' || d.value === null ? NaN : Number(d.value);
+      rows.push({ iso, year: Number(d.timePeriodStart), value });
+    }
+    page++;
+  } while (page <= pages && page < 100);
+  const seen = new Set();
+  for (const r of rows) {
+    const key = `${r.iso}|${r.year}`;
+    // Two numbers for one country and year would mean a breakdown got through, so stop rather than mix them.
+    if (seen.has(key)) throw new Error(`UN SDG ${series}: more than one value for ${r.iso} in ${r.year}`);
+    seen.add(key);
+  }
+  return { rows, unit, meta: { published: null, citation: 'UN SDG Global Database (UN Statistics Division)' } };
+}
+
+/**
+ * Modern slavery, from the "Global Estimates of Modern Slavery" (ILO, Walk Free and IOM, September 2022), Table 2.
+ * https://www.ilo.org/publications/major-publications/global-estimates-modern-slavery-forced-labour-and-forced-marriage
+ * Licence: CC BY 4.0. It's a printed table that comes out every five years or so, so the numbers are typed in here;
+ * update them when a new edition is published. They're for five world regions only: the authors don't give a number
+ * for each country in this report. (Walk Free's own country index does, but its terms don't allow copying it.)
+ */
+const SLAVERY_2021 = {
+  year: 2021,
+  world: { value: 6.4, people: 49_570_000 },
+  regions: {
+    Africa: { value: 5.2, people: 7_008_000 },
+    Americas: { value: 5.0, people: 5_089_000 },
+    'Arab States': { value: 10.1, people: 1_700_000 },
+    'Asia and the Pacific': { value: 6.8, people: 29_349_000 },
+    'Europe and Central Asia': { value: 6.9, people: 6_424_000 },
+  },
+};
+export async function modernSlaveryEstimates() {
+  const { year, world, regions } = SLAVERY_2021;
+  const rows = [];
+  const out = [];
+  for (const r of ILO_REGIONS) {
+    const v = regions[r.name];
+    if (!v) throw new Error(`Modern slavery: no estimate for ${r.name}`);
+    out.push({ ...r, ...v });
+    for (const iso of r.members) rows.push({ iso, year, value: v.value });
+  }
+  out.sort((a, b) => b.value - a.value);
+  return { rows, regions: { world, list: out }, meta: { published: '2022-09-12', citation: 'ILO, Walk Free and IOM, Global Estimates of Modern Slavery: Forced Labour and Forced Marriage (2022)' } };
 }
 
 // ---------- Live events (points on the map, not one number per country) ----------

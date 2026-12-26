@@ -96,8 +96,23 @@ function row(l: LoadedLayer, r: { iso: string; value: number; year: number }, ma
     <span class="tl-val">${esc(l.format(r.value))}${old}</span></button></li>`;
 }
 
+/** For layers with one number per world region: the regions, highest first, and the world's number. */
+export function worldRegionsHtml(l: LoadedLayer): string {
+  const r = l.data.regions;
+  if (!r) return '';
+  const max = Math.max(...r.list.map((x) => x.value));
+  const people = (n?: number) => (n ? ` <small>${esc(formatNumber(n))} people</small>` : '');
+  return `<ol class="toplist regions">${r.list
+    .map((x) => `<li><span class="rg-row"><span class="tl-name">${esc(x.name)}${people(x.people)}</span>
+      <span class="tl-bar"><span style="width:${Math.max(4, (x.value / max) * 100)}%;background:${l.color(x.value)}"></span></span>
+      <span class="tl-val">≈ ${esc(l.format(x.value))}</span></span></li>`)
+    .join('')}</ol>
+  <p class="small muted">World: ≈ ${esc(l.format(r.world.value))} ${esc(l.def.unit)}${r.world.people ? `, about ${esc(formatNumber(r.world.people))} people` : ''}. Estimates, ${esc(l.data.latestYear)}.</p>`;
+}
+
 /** The best/worst lists for a layer, `n` each. */
 export function endsHtml(l: LoadedLayer, ctx: GuideContext, n = 3): string {
+  if (l.data.regions) return worldRegionsHtml(l);
   const e = ends(l, ctx, n);
   if (!e.best.length) return '';
   const max = Math.max(...l.ranked.slice(0, 1).map((r) => Math.abs(r.value)), ...e.best.map((r) => Math.abs(r.value)), ...e.worst.map((r) => Math.abs(r.value)));

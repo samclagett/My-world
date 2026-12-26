@@ -34,6 +34,12 @@ The full product plan: "My World: Project Plan" (https://claude.ai/artifact/7QR9
 - Readability (PR 9): `gapFill: 'similar' | 'region'` on a layer allows best estimates (`src/layers/estimates.ts`),
   drawn faded and marked ≈, never ranked or used in Progress/Compare. Rank colours (fifths) are `src/layers/rank.ts`.
   Layer details, best/worst guide and topics live in `src/features/{layer-detail,guide,topics}.ts`.
+- World-region layers (`regions` in the data file, from an adapter that returns `regions`): for sources with one number per
+  world region, like Modern slavery. Countries are coloured by their region but never ranked, compared or called a
+  country's own number, and `build-insights.mjs` leaves the layer out. Region lists: `pipeline/lib/regions.mjs`.
+- Not used, because their terms don't allow copying the numbers without permission (checked Dec 2026): the Global
+  Organized Crime Index (GI-TOC), Walk Free's Global Slavery Index, and UNODC's own data portal (the same UN
+  figures are free to share through the UN SDG database, `unSdg` in `pipeline/lib/sources.mjs`).
 - Display styles ("Show numbers as" in Settings, `src/layers/display.ts`): Good / bad (default), Colour, Spikes, Bubbles, Numbers.
 - Phase 5: tours in `src/features/tours.ts` (words by hand, numbers read live from insights.json); zoom ladder
   region step `src/features/region.ts`, city level from `data/geo/cities.json` (`node pipeline/build-cities.mjs`);

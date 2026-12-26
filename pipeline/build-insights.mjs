@@ -56,7 +56,8 @@ export async function buildInsights() {
   for (const f of files.sort()) {
     const file = await readJson(`layers/${f}`);
     // Events and flows have their own views; insights are about one number per country.
-    if (!file || file.events || file.flows || !file.values) continue;
+    // A layer with one number per world region would look like a country pattern that isn't there, so it stays out.
+    if (!file || file.events || file.flows || file.regions || !file.values) continue;
     const baseYear = chooseBaseYear(file.series ?? {}, file.latestYear);
     const latest = {};
     const base = {};

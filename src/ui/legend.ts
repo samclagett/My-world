@@ -1,5 +1,6 @@
 // One legend card per active layer, each with its colour scale, source and data date.
 import type { LoadedLayer, RenderStyle } from '../layers/types';
+import { bandOf } from '../layers/rank';
 import { esc, isPhone } from './dom';
 
 // On phones legends are compact; tapping one opens its full scale and source. Remembered across redraws.
@@ -32,6 +33,7 @@ export interface LegendProps {
 
 /** Where a value sits along the legend bar, 0..100. */
 function barPos(l: LoadedLayer, v: number): number {
+  if (l.bands && l.data.regions) return ((bandOf(l.bands, v) + 0.5) / l.bands.length) * 100;
   if (l.bands) {
     // Rank mode: the bar is five equal steps, so place by rank.
     const asc = l.ranked.length;
@@ -67,12 +69,15 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
         ? l.bands.map((_, i) => `${l.def.scale.palette((i + 0.5) / l.bands!.length)} ${(i / l.bands!.length) * 100}% ${((i + 1) / l.bands!.length) * 100}%`).join(',')
         : Array.from({ length: 9 }, (_, i) => l.def.scale.palette(i / 8)).join(',');
       const [lo, hi] = l.domain;
-      const canRank = p.display === 'colour' && !l.data.events && !l.flows && !l.def.categories && l.ranked.length >= 10;
+      // The bar runs from the lowest value to the highest, so when lower is better its left end is the best one.
+      const [lowEnd, highEnd] = l.def.higherIsBetter ? ['worst', 'best'] : ['best', 'worst'];
+      const group = l.data.regions ? 'region' : 'fifth';
+      const canRank = p.display === 'colour' && !l.data.events && !l.flows && !l.def.categories && !l.data.regions && l.ranked.length >= 10;
       const scale = l.def.categories
         ? `<div class="lg-cats">${l.def.categories.map((c) => `<span><i style="background:${c.color}"></i>${esc(c.label)}</span>`).join('')}</div>`
         : `<div class="lg-bar" style="background:linear-gradient(90deg,${stops})">${marksHtml(l, p.marks)}</div>
         ${l.bands && p.display === 'traffic' && l.def.higherIsBetter !== undefined
-          ? `<div class="lg-scale"><span>worst fifth</span><span>${esc(l.def.unit)}</span><span>best fifth</span></div>`
+          ? `<div class="lg-scale"><span>${lowEnd} ${group}</span><span>${esc(l.def.unit)}</span><span>${highEnd} ${group}</span></div>`
           : l.bands
           ? `<div class="lg-scale bands">${l.bands.map((b, i) => `<span>${i === 0 ? 'lowest' : esc(l.format(b))}</span>`).join('')}</div>`
           : `<div class="lg-scale"><span>${esc(l.format(lo))}</span><span>${esc(l.flows ? `${l.def.unit === 'US$' ? 'US$ a year' : l.def.unit} per arc` : l.def.unit)}</span><span>${esc(l.format(hi))}${l.data.events ? '' : '+'}</span></div>`}`;
@@ -86,6 +91,7 @@ export function renderLegends(host: HTMLElement, p: LegendProps) {
         </div>
         ${scale}
         ${l.stretched ? `<p class="lg-note">${p.display === 'spikes' ? 'Spike height' : p.display === 'bubbles' ? 'Circle size' : 'Height'} runs from the lowest country to the highest.</p>` : ''}
+        ${l.data.regions ? '<p class="lg-note">Estimates for whole world regions, not for each country.</p>' : ''}
         ${canRank ? `<div class="lg-mode"><button class="${p.rankMode ? '' : 'on'}" data-rank="0">By value</button><button class="${p.rankMode ? 'on' : ''}" data-rank="1">By rank</button>${p.rankMode ? `<span>${esc(l.def.unit)} · five equal groups of countries</span>` : ''}</div>` : ''}
         ${downgraded ? `<button class="link small lg-top">Shown as towers so the country colours stay readable. Tap to colour countries by this instead.</button>` : ''}
         <div class="lg-mini">${esc(l.data.events ? 'Live' : String(l.flowYear ?? l.data.latestYear))} · ${esc(abbrevSource(src.name || l.def.source.name))}</div>

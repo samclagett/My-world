@@ -4,7 +4,7 @@
 // refreshDays (slow sources: skip while the last good fetch is younger than this).
 // history (event layers): keep a daily count in data/history: 'happened' = by the day it happened, 'current' = what's listed each day.
 // Flow layers (kind: 'flows') are amounts moving between countries, drawn as animated arcs.
-import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows, leedsDoughnut, nowEvents } from './lib/sources.mjs';
+import { owidGrapher, owidCo2, owidGithub, worldBank, unhcrRefugees, usgsEarthquakes, gdacsEvents, unhcrRefugeeFlows, imfTradeFlows, comtradeFlows, traseDeforestationFlows, leedsDoughnut, nowEvents, unSdg, modernSlaveryEstimates } from './lib/sources.mjs';
 
 const currentYear = new Date().getUTCFullYear();
 // For sources that include projections or a partial current year.
@@ -287,6 +287,21 @@ export default [
     unit: 'per 100,000 people',
     source: { name: 'UN Office on Drugs and Crime (UNODC), via World Bank', url: 'https://data.worldbank.org/indicator/VC.IHR.PSRC.P5', licence: 'CC BY 4.0' },
     fetch: () => worldBank('VC.IHR.PSRC.P5'),
+  },
+  {
+    id: 'trafficking-victims',
+    unit: 'per 100,000 people',
+    source: { name: 'UN Office on Drugs and Crime (UNODC), via the UN SDG Global Database', url: 'https://unstats.un.org/sdgs/dataportal', licence: 'Free to share with credit (UN Statistics Division)' },
+    fetch: () => unSdg('VC_HTF_DETVR'),
+    fromYear: 2003,
+    notes: 'SDG indicator 16.2.2: victims detected by national authorities (all ages, men and women), against the population. Victims nobody finds aren’t counted, so it says as much about how hard a country looks as about how much trafficking there is.',
+  },
+  {
+    id: 'modern-slavery',
+    unit: 'per 1,000 people',
+    source: { name: 'International Labour Organization (ILO), Walk Free and IOM, Global Estimates of Modern Slavery', url: 'https://www.ilo.org/publications/major-publications/global-estimates-modern-slavery-forced-labour-and-forced-marriage', licence: 'CC BY 4.0' },
+    fetch: modernSlaveryEstimates,
+    notes: 'Estimated from household surveys and other data for 2017 to 2021. Published for five world regions, so every country shows its region’s number, not its own.',
   },
   {
     id: 'trade-share',
