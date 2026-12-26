@@ -8,7 +8,7 @@ export default defineLayer({
   shortName: 'Modern slavery',
   category: 'human-rights',
   description:
-    'Estimated people in modern slavery (forced labour or forced marriage) in 2021, for every 1,000 people. These are estimates for five big world regions, not counts, and there’s no separate number for each country.',
+    'Estimated people in modern slavery (forced labour or forced marriage) in 2021, for every 1,000 people. These are estimates for five big world regions, not counts, and this source has no separate number for each country.',
   source: { name: 'International Labour Organization (ILO), Walk Free and IOM, Global Estimates of Modern Slavery', url: 'https://www.ilo.org/publications/major-publications/global-estimates-modern-slavery-forced-labour-and-forced-marriage' },
   dataFile: 'layers/modern-slavery.json',
   updateFrequency: 'yearly',

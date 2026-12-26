@@ -683,6 +683,11 @@ export class GlobeEngine {
         seen.add(other);
         labels.push({ iso: other, lat: c.lat, lng: c.lng, text: `${c.name} ${top.format(f.value)}`, size: 1.3, color: THEME.label, alt: 0.02 + this.labelLift(c) });
       }
+    } else if (top?.data.regions) {
+      // One number per world region: one label each, so no country looks like it has its own number.
+      for (const r of top.data.regions.list) {
+        labels.push({ iso: '', lat: r.lat, lng: r.lng, text: `${r.name} ${top.format(r.value)}`, size: 1.5, color: THEME.label, alt: 0.03 });
+      }
     } else if (top) {
       const n = Math.min(top.def.labelTop ?? 0, this.quality === 'high' ? 5 : 3);
       for (const r of top.ranked.slice(0, n)) {
@@ -706,7 +711,7 @@ export class GlobeEngine {
     for (const c of cities) {
       labels.push({ iso: c.iso, lat: c.lat, lng: c.lng, text: `${c.name} ${formatPop(c.population)}`, size: c.capital ? 0.62 : 0.5, color: c.capital ? '#ffe6a8' : 'rgba(255, 236, 200, 0.85)', alt: 0.012 });
     }
-    if (zoomed.length && top && !top.data.events && !top.flows) {
+    if (zoomed.length && top && !top.data.events && !top.flows && !top.data.regions) {
       for (const c of zoomed) {
         if (seen.has(c.iso) || c.iso === this.selected || c.iso === this.compare) continue;
         const v = top.data.values[c.iso]?.[0];

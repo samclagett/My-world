@@ -1,6 +1,6 @@
 // The slim sidebar. Shows the world's highest values when zoomed out, and fills with a country's
 // numbers when you tap it (or zoom in on it).
-import type { LoadedLayer } from '../layers/types';
+import { worldRegionOf, type LoadedLayer } from '../layers/types';
 import type { EventPoint, Flow, LayerDefinition } from '../layers/types';
 import type { Place } from '../globe/engine';
 import { esc } from './dom';
@@ -176,7 +176,7 @@ function worldCard(l: LoadedLayer, p: SidebarProps): string {
     ${total !== null && !hist.headline ? `<p class="big">${esc(l.format(total))} <span class="unit">${esc(l.def.unit)} worldwide in ${list.length} countries</span></p>` : ''}
     ${endsHtml(l, p.guide, 3)}
     ${whyHtml(l, p.guide, 1)}
-    <p class="card-foot"><button class="link small" data-action="detail" data-id="${esc(l.def.id)}">Full ranking, sources${est ? ` and ${est} estimates` : ''} ›</button></p>
+    <p class="card-foot"><button class="link small" data-action="detail" data-id="${esc(l.def.id)}">${l.data.regions ? 'About these estimates, sources' : 'Full ranking, sources'}${est ? ` and ${est} estimates` : ''} ›</button></p>
     ${srcLine(l)}
   </section>`;
 }
@@ -223,6 +223,16 @@ function countryCard(l: LoadedLayer, iso: string, p: SidebarProps): string {
     return `<section class="card" data-layer="${esc(l.def.id)}">${cardTitle(l, '')}${hist.headline ? '' : '<p class="muted">No data for this country.</p>'}${hist.html}${hist.html ? srcLine(l) : ''}</section>`;
   }
   const [value, year] = v;
+  const reg = worldRegionOf(l, iso);
+  if (reg) {
+    return `<section class="card" data-layer="${esc(l.def.id)}">
+      ${cardTitle(l, '<span class="est-tag">≈ region estimate</span>')}
+      <p class="big" style="--accent:${l.color(value)}">≈ ${esc(l.format(value))} <span class="unit">${esc(l.def.unit)}</span></p>
+      <p class="meta">This is the estimate for all of ${esc(reg.name)} (${esc(year)}), not for ${esc(p.countryName(iso))} itself. This source has no separate number for each country.</p>
+      ${endsHtml(l, p.guide)}
+      ${srcLine(l)}
+    </section>`;
+  }
   const rank = l.rank.get(iso);
   const n = l.ranked.length;
   const color = l.color(value);
@@ -373,14 +383,17 @@ function stripItem(l: LoadedLayer, iso: string | null, p: SidebarProps): string 
       value = l.format(v[0]);
       color = l.color(v[0]);
       const r = l.rank.get(iso);
-      note = r ? `#${r} of ${l.ranked.length}` : '';
+      note = l.data.regions ? `all of ${worldRegionOf(l, iso)?.name ?? 'the region'}` : r ? `#${r} of ${l.ranked.length}` : '';
     } else if (l.estimates?.[iso]) {
       value = '≈' + l.format(l.estimates[iso].value);
       note = 'estimate';
     } else note = 'no data';
   } else {
     const list = l.ranked.filter((r) => l.def.minValue === undefined || r.value >= l.def.minValue);
-    if (l.def.showTotal) {
+    if (l.data.regions) {
+      value = `≈ ${l.format(l.data.regions.world.value)}`;
+      note = 'world estimate';
+    } else if (l.def.showTotal) {
       value = l.format(list.reduce((s, r) => s + r.value, 0));
       note = 'worldwide';
     } else if (list[0]) {

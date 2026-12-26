@@ -21,6 +21,13 @@ source and the year of its data.
 All four sources are free, need no account, and are licensed CC BY 4.0. Country shapes are from
 Natural Earth (public domain). Phases 2 and 3 added many more (open the Layers menu for the full list).
 
+### Crime and slavery
+
+| Layer | What it shows | Source |
+| --- | --- | --- |
+| Trafficking victims found | victims of human trafficking identified by the authorities, per 100,000 people, by country and year. Not how many there are: finding more can mean looking harder, so it has no good or bad end | UNODC, via the UN SDG Global Database (free to share with credit) |
+| Modern slavery | estimated people in forced labour or forced marriage per 1,000 people, 2021. One estimate for each of five world regions, not for each country | ILO, Walk Free and IOM, Global Estimates of Modern Slavery (CC BY 4.0) |
+
 ### Flows (animated arcs between countries)
 
 | Layer | What streams | Source | Years |

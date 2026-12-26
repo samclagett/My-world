@@ -202,6 +202,11 @@ export interface Estimate {
   method: 'similar' | 'region';
 }
 
+/** For layers with one number per world region: the region a country is in. */
+export function worldRegionOf(l: LoadedLayer, iso: string): WorldRegion | undefined {
+  return l.data.regions?.list.find((r) => r.members.includes(iso));
+}
+
 export function defineLayer(def: LayerDefinition): LayerDefinition {
   return def;
 }

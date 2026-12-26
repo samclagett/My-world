@@ -40,6 +40,17 @@ export function detailBody(p: DetailProps): string {
   const chart = p.history ? `<section class="card"><h3>Over time <span class="muted small">drag along it</span></h3>${p.history}</section>` : '';
   if (l.data.events || l.flows) return chart + head;
 
+  if (l.data.regions) {
+    return `${chart}${head}<section class="card">
+      <h3>By world region <span class="muted small">${esc(l.data.latestYear)}</span></h3>
+      ${endsHtml(l, p)}
+    </section>
+    <section class="card">
+      <h3>Coverage</h3>
+      <p class="small">${l.data.regions.list.length} world regions, covering ${l.data.countries} countries and territories. Each country is coloured by its region’s estimate, so countries aren’t ranked and this layer isn’t used in Compare or Progress.</p>
+    </section>`;
+  }
+
   const latest = l.data.latestYear;
   const old = l.ranked.filter((r) => r.year < latest - 3).length;
   const est = l.estimates ? Object.keys(l.estimates).length : 0;

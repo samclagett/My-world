@@ -8,6 +8,15 @@ export function regionBody(region: string, members: string[], layers: LoadedLaye
   const cards = layers
     .filter((l) => !l.data.events && !l.flows)
     .map((l) => {
+      // One number per world region: listing it country by country would repeat the same number.
+      if (l.data.regions) {
+        const here = l.data.regions.list.filter((r) => r.members.some((m) => members.includes(m)));
+        if (!here.length) return '';
+        return `<section class="card" data-layer="${esc(l.def.id)}">
+          <h3><button class="card-title" data-action="detail" data-id="${esc(l.def.id)}">${esc(l.def.shortName)} <span class="info" aria-hidden="true">ⓘ</span></button> <span class="muted small">${esc(l.data.latestYear)}</span></h3>
+          ${here.map((r) => `<p class="meta">All of ${esc(r.name)}: <b>≈ ${esc(l.format(r.value))}</b> ${esc(l.def.unit)} (estimate). World: ≈ ${esc(l.format(l.data.regions!.world.value))}.</p>`).join('')}
+        </section>`;
+      }
       const rows = members
         .map((iso) => ({ iso, v: l.data.values[iso], e: l.estimates?.[iso] }))
         .filter((r) => r.v || r.e)

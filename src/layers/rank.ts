@@ -16,6 +16,8 @@ export function bandOf(bands: number[], v: number): number {
 }
 
 export function byRank(l: LoadedLayer): LoadedLayer {
+  // One number per world region: each region gets its own colour, because fifths of the countries would mean nothing.
+  if (l.data.regions) return byWorldRegion(l);
   // Events and flows aren't one value per country.
   if (l.data.events || l.flows || l.ranked.length < BANDS * 2) return l;
   const hit = cache.get(l);
@@ -24,6 +26,18 @@ export function byRank(l: LoadedLayer): LoadedLayer {
   if (asc.length < BANDS * 2) return l;
   const bands = Array.from({ length: BANDS }, (_, i) => asc[Math.floor((i / BANDS) * asc.length)]);
   const t = (v: number) => (bandOf(bands, v) + 0.5) / BANDS;
+  const out: LoadedLayer = { ...l, t, color: (v: number) => l.def.scale.palette(t(v)), bands };
+  cache.set(l, out);
+  return out;
+}
+
+/** The bands are the regions' own values, lowest first. With five regions, that's one of the five colours each. */
+function byWorldRegion(l: LoadedLayer): LoadedLayer {
+  const bands = [...new Set(l.data.regions!.list.map((r) => r.value))].sort((a, b) => a - b);
+  if (bands.length < 2 || bands.length > BANDS) return l;
+  const hit = cache.get(l);
+  if (hit) return hit;
+  const t = (v: number) => (bandOf(bands, v) + 0.5) / bands.length;
   const out: LoadedLayer = { ...l, t, color: (v: number) => l.def.scale.palette(t(v)), bands };
   cache.set(l, out);
   return out;
